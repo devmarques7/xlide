@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2,
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,7 +28,13 @@ export type DeckKit = {
   fromDeck: () => void;
 };
 const ROLE_KEY = { heading: "id.heading", body: "id.body", accent: "id.accentFont" } as const;
-type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl };
+type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl; starts: CanvasEl[] };
+/** Bounding box of several elements (page px). */
+const bbox = (els: CanvasEl[]) => {
+  const x = Math.min(...els.map((e) => e.x));
+  const y = Math.min(...els.map((e) => e.y));
+  return { x, y, w: Math.max(...els.map((e) => e.x + e.w)) - x, h: Math.max(...els.map((e) => e.y + e.h)) - y };
+};
 
 const BASE_FONTS = ["Clash Grotesk", "Switzer", "JetBrains Mono", "Instrument Serif", "Inter", "Archivo", "Space Grotesk", "Playfair Display"];
 const BASE_COLORS = ["#111111", "#FFFFFF", "#EEEBE4", "#8E8D89", "#CFCFCB", "#FF4D1F"];
@@ -105,7 +111,7 @@ function useKits() {
 const setText = (v: LText | undefined, lang: Locale, text: string): LText => (v == null || typeof v === "string" ? { pt: v ?? "", en: v ?? "", nl: v ?? "", [lang]: text } : { ...v, [lang]: text });
 
 export function CanvasEditor({
-  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom, dock, kit: deckKit,
+  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom, dock, bar, area, kit: deckKit,
 }: {
   deck: Presentation;
   canvas: SlideCanvas;
@@ -117,11 +123,17 @@ export function CanvasEditor({
   zoom: number;
   /** Where the edit dock goes (under the stage); inline when missing. */
   dock?: HTMLElement | null;
+  /** Where the toolbar goes (fixed above the stage); inline when missing. */
+  bar?: HTMLElement | null;
+  /** The scrolling area around the slide: dragging on it also draws a selection box. */
+  area?: HTMLElement | null;
   kit?: DeckKit;
 }) {
   const { t } = usePrefs();
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
-  const [sel, setSel] = useState<string | null>(null);
+  const [selIds, setSelIds] = useState<string[]>([]);
+  // selection box (screen px) while dragging on an empty spot, or with ⌘/Shift over items
+  const [band, setBand] = useState<{ l: number; t: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<SlideCanvas | null>(null);
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
@@ -136,7 +148,17 @@ export function CanvasEditor({
   const kits = useKits();
   const [kitId, setKitId] = useState<string>("");
   const cur = draft ?? canvas;
-  const el = cur.els.find((e) => e.id === sel) ?? null;
+  /** The element and every member of its group. */
+  const withGroup = (id: string, els = cur.els) => {
+    const g = els.find((x) => x.id === id)?.group;
+    return g ? els.filter((x) => x.group === g).map((x) => x.id) : [id];
+  };
+  const setSel = (id: string | null) => setSelIds(id ? withGroup(id) : []);
+  const selEls = cur.els.filter((e) => selIds.includes(e.id));
+  const sel = selIds.length === 1 ? selIds[0] : null;
+  const el = sel ? (cur.els.find((e) => e.id === sel) ?? null) : null;
+  const multi = selEls.length > 1;
+  const groupedSel = multi && !!selEls[0].group && selEls.every((e) => e.group === selEls[0].group);
   // Reposition mode (double-click a photo): the whole photo shows, drag it to the focus point, wheel/slider zooms.
   const [cropping, setCropping] = useState<string | null>(null);
   const cropEl = cropping ? (cur.els.find((e) => e.id === cropping) ?? null) : null;
@@ -216,34 +238,76 @@ export function CanvasEditor({
     setSel(n.id);
     return n.id;
   };
-  const remove = (id: string) => {
-    commit({ ...cur, els: cur.els.filter((e) => e.id !== id) });
-    setSel(null);
+  const remove = (ids: string[] = selIds) => {
+    if (!ids.length) return;
+    commit({ ...cur, els: cur.els.filter((e) => !ids.includes(e.id)) });
+    setSelIds([]);
   };
-  const duplicate = (id: string) => {
-    const e = cur.els.find((x) => x.id === id);
-    if (e) add({ ...structuredClone(e), x: e.x + 30, y: e.y + 30 });
+  /** Copies of elements with new ids on top of the stack; groups stay groups (with new group ids). */
+  const clones = (els: CanvasEl[], dx = 0) => {
+    const gmap = new Map<string, string>();
+    let z = Math.max(1, ...cur.els.map((x) => x.z ?? 1));
+    return [...els]
+      .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
+      .map((e) => {
+        const group = e.group ? (gmap.get(e.group) ?? gmap.set(e.group, uid("g_")).get(e.group)) : undefined;
+        return { ...structuredClone(e), id: uid("e_"), z: ++z, x: e.x + dx, y: e.y + dx, group } as CanvasEl;
+      });
   };
-  const copy = (id: string, cut = false) => {
-    const e = cur.els.find((x) => x.id === id);
-    if (!e) return;
-    writeClip([structuredClone(e)]);
+  const duplicate = (ids: string[] = selIds) => {
+    const added = clones(cur.els.filter((x) => ids.includes(x.id)), 30);
+    if (!added.length) return;
+    commit({ ...cur, els: [...cur.els, ...added] });
+    setSelIds(added.map((x) => x.id));
+  };
+  const copy = (ids: string[] = selIds, cut = false) => {
+    const els = cur.els.filter((x) => ids.includes(x.id));
+    if (!els.length) return;
+    writeClip(els.map((e) => structuredClone(e)));
     setHasClip(true);
     toast(t("cv.copied"));
-    if (cut) remove(id);
+    if (cut) remove(ids);
   };
   const paste = (els = readClip()) => {
     if (!els.length) return;
-    let z = Math.max(1, ...cur.els.map((x) => x.z ?? 1));
-    const taken = (e: CanvasEl) => cur.els.some((x) => x.x === e.x && x.y === e.y);
-    const added = els.map((e) => {
-      const n = { ...structuredClone(e), id: uid("e_"), z: ++z, lock: false };
-      while (taken(n)) ((n.x += 24), (n.y += 24));
-      return n;
-    });
+    const added = clones(els).map((e) => ({ ...e, lock: false }));
+    // shift the whole set (keeps their layout) until it does not sit exactly on what is already there
+    const taken = () => added.some((e) => cur.els.some((x) => x.x === e.x && x.y === e.y));
+    for (let i = 0; i < 40 && taken(); i++) added.forEach((e) => ((e.x += 24), (e.y += 24)));
     commit({ ...cur, els: [...cur.els, ...added] });
-    setSel(added[added.length - 1].id);
+    setSelIds(added.map((x) => x.id));
   };
+  /** Changes every selected element (one undo step). */
+  const patchSel = (fn: (e: CanvasEl) => Partial<CanvasEl>, ids: string[] = selIds) =>
+    commit({ ...cur, els: cur.els.map((e) => (ids.includes(e.id) ? { ...e, ...fn(e) } : e)) });
+  const toggleLock = (ids: string[] = selIds) => {
+    const all = cur.els.filter((e) => ids.includes(e.id)).every((e) => e.lock);
+    patchSel(() => ({ lock: !all || undefined }), ids);
+  };
+  const group = () => {
+    if (selIds.length < 2) return;
+    const g = uid("g_");
+    patchSel(() => ({ group: g }));
+    toast(t("cv.grouped"));
+  };
+  const ungroup = () => {
+    if (!selEls.some((e) => e.group)) return;
+    patchSel(() => ({ group: undefined }));
+    toast(t("cv.ungrouped"));
+  };
+  /** Aligns the selection to its own box (several) or to the page (one). */
+  const align = (side: "l" | "c" | "r" | "t" | "m" | "b") => {
+    const free = selEls.filter((e) => !e.lock);
+    if (!free.length) return;
+    const b = multi ? bbox(selEls) : { x: 0, y: 0, w: CANVAS_W, h: CANVAS_H };
+    patchSel((e) =>
+      side === "l" ? { x: b.x } : side === "c" ? { x: Math.round(b.x + (b.w - e.w) / 2) } : side === "r" ? { x: b.x + b.w - e.w }
+      : side === "t" ? { y: b.y } : side === "m" ? { y: Math.round(b.y + (b.h - e.h) / 2) } : { y: b.y + b.h - e.h },
+      free.map((e) => e.id),
+    );
+  };
+  /** Paints every selected element: text and drawings take the ink, frames the fill. */
+  const paintSel = (c: string) => patchSel((e) => (e.kind === "text" || e.kind === "html" ? { color: c || undefined } : { bg: c || undefined }));
   useEffect(() => {
     const onClip = () => setHasClip(readClip().length > 0);
     const onInsert = (ev: Event) => {
@@ -276,9 +340,11 @@ export function CanvasEditor({
     sl.addRange(r);
     return true;
   };
-  const restack = (id: string, top: boolean) => {
+  const restack = (ids: string[], top: boolean) => {
     const zs = cur.els.map((x) => x.z ?? 1);
-    patchEl(id, { z: top ? Math.max(...zs) + 1 : Math.min(...zs) - 1 });
+    const order = cur.els.filter((x) => ids.includes(x.id)).sort((a, b) => (a.z ?? 1) - (b.z ?? 1));
+    const zOf = new Map(order.map((x, i) => [x.id, top ? Math.max(...zs) + 1 + i : Math.min(...zs) - order.length + i]));
+    commit({ ...cur, els: cur.els.map((x) => (zOf.has(x.id) ? { ...x, z: zOf.get(x.id) } : x)) });
   };
   /** Moves a layer one step up or down the stack (swaps with its neighbour). */
   const step = (id: string, dir: 1 | -1) => {
@@ -303,7 +369,7 @@ export function CanvasEditor({
     toast(t("dock.applied"));
   };
   /** Live slider: preview while dragging, one undo step when released. */
-  const live = (id: string, patch: Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const live = (id: string | string[], patch: Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => ((Array.isArray(id) ? id.includes(x.id) : x.id === id) ? { ...x, ...patch } : x)) });
   const settle = () => draft && commit(draft);
   const undo = () => {
     const p = past.current.pop();
@@ -328,21 +394,72 @@ export function CanvasEditor({
     const py = (clientY - r.top - fit.y) / fit.k;
     return [...cur.els].filter((x) => px >= x.x && px <= x.x + x.w && py >= x.y && py <= x.y + x.h).sort((a, b) => (b.z ?? 1) - (a.z ?? 1));
   };
+  /** Selection box: from a screen point, selects everything it touches (added to the selection with ⌘/Shift).
+   *  A plain click (no drag) clears the selection, or toggles `toggle` (Shift/⌘-click on an item). */
+  const startBand = (e: { clientX: number; clientY: number }, additive: boolean, toggle?: string) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || !fit.k) return;
+    const base = additive ? selIds : [];
+    const els = cur.els;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      const l = Math.min(x0, ev.clientX);
+      const tp = Math.min(y0, ev.clientY);
+      const w = Math.abs(ev.clientX - x0);
+      const h = Math.abs(ev.clientY - y0);
+      if (!moved && w < 4 && h < 4) return;
+      moved = true;
+      setBand({ l, t: tp, w, h });
+      const px = (l - r.left - fit.x) / fit.k;
+      const py = (tp - r.top - fit.y) / fit.k;
+      const pw = w / fit.k;
+      const ph = h / fit.k;
+      const hits = els.filter((x) => x.x < px + pw && x.x + x.w > px && x.y < py + ph && x.y + x.h > py).flatMap((x) => withGroup(x.id, els));
+      setSelIds([...new Set([...base, ...hits])]);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setBand(null);
+      if (moved) return;
+      if (toggle) {
+        const g = withGroup(toggle, els);
+        setSelIds((s) => (g.every((id) => s.includes(id)) ? s.filter((id) => !g.includes(id)) : [...new Set([...s, ...g])]));
+      } else if (!additive) setSelIds([]);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
   const begin = (e: RPointerEvent, id: string, mode: Drag["mode"]) => {
     const target = cur.els.find((x) => x.id === id);
-    if (!target || editing === id) return;
+    if (!target || editing === id || e.button !== 0) return;
     e.stopPropagation();
-    // ⌘/Alt + click: select the next layer below, even if it is covered
-    if (mode === "move" && (e.altKey || e.metaKey)) {
+    if (editing) setEditing(null);
+    // ⌘ or Shift + drag over items: selection box; ⌘/Shift-click toggles the item
+    if (mode === "move" && (e.shiftKey || e.metaKey || e.ctrlKey)) return startBand(e, true, id);
+    // Alt + click: select the next layer below, even if it is covered
+    if (mode === "move" && e.altKey) {
       const stack = stackAt(e.clientX, e.clientY);
       const i = stack.findIndex((x) => x.id === sel);
-      setSel((stack[i + 1] ?? stack[0])?.id ?? null);
+      setSelIds([(stack[i + 1] ?? stack[0])?.id].filter(Boolean) as string[]);
       return;
     }
-    setSel(id);
-    if (target.lock) return;
     const p = toPage(e);
-    drag.current = { mode, id, px: p.x, py: p.y, start: { ...target } };
+    if (mode === "move") {
+      // clicking an item that is already part of the selection drags the whole selection
+      const ids = selIds.includes(id) ? selIds : withGroup(id);
+      setSelIds(ids);
+      const starts = cur.els.filter((x) => ids.includes(x.id) && !x.lock).map((x) => ({ ...x }));
+      if (!starts.length) return;
+      drag.current = { mode, id, px: p.x, py: p.y, start: { ...target }, starts };
+    } else {
+      if (target.lock) return;
+      drag.current = { mode, id, px: p.x, py: p.y, start: { ...target }, starts: [{ ...target }] };
+    }
     (e.target as Element).setPointerCapture?.(e.pointerId);
   };
   const moveTo = (e: RPointerEvent) => {
@@ -355,12 +472,22 @@ export function CanvasEditor({
     let { x, y, w, h } = s;
     const g: { x?: number; y?: number } = {};
     if (d.mode === "move") {
-      x = s.x + dx;
-      y = s.y + dy;
+      // the whole selection moves as one box; it snaps by its outer edges and centre
+      const b = bbox(d.starts);
+      w = b.w;
+      h = b.h;
+      x = b.x + dx;
+      y = b.y + dy;
       const xs = [[x, 0], [x + w / 2, w / 2], [x + w, w]] as const;
       for (const [edge, off] of xs) for (const target of [0, CANVAS_W / 2, CANVAS_W, 48, CANVAS_W - 48]) if (Math.abs(edge - target) < SNAP) ((x = target - off), (g.x = target));
       const ys = [[y, 0], [y + h / 2, h / 2], [y + h, h]] as const;
       for (const [edge, off] of ys) for (const target of [0, CANVAS_H / 2, CANVAS_H, 64]) if (Math.abs(edge - target) < SNAP) ((y = target - off), (g.y = target));
+      const ox = Math.round(x - b.x);
+      const oy = Math.round(y - b.y);
+      const moved = new Map(d.starts.map((st) => [st.id, st]));
+      setGuides(g);
+      setDraft({ ...canvas, els: canvas.els.map((el) => (moved.has(el.id) ? { ...el, x: moved.get(el.id)!.x + ox, y: moved.get(el.id)!.y + oy } : el)) });
+      return;
     } else {
       const keep = e.shiftKey || s.kind === "image";
       if (d.mode.includes("e")) w = Math.max(20, s.w + dx);
@@ -395,27 +522,47 @@ export function CanvasEditor({
       }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? redo() : undo();
-      if (mod && e.key.toLowerCase() === "d" && sel) return e.preventDefault(), duplicate(sel);
-      if (mod && e.key.toLowerCase() === "c" && sel) return e.preventDefault(), copy(sel);
-      if (mod && e.key.toLowerCase() === "x" && sel) return e.preventDefault(), copy(sel, true);
+      const any = selIds.length > 0;
+      if (mod && e.key.toLowerCase() === "a") return e.preventDefault(), setSelIds(cur.els.map((x) => x.id));
+      if (mod && e.key.toLowerCase() === "g" && any) return e.preventDefault(), e.shiftKey ? ungroup() : group();
+      if (mod && e.shiftKey && e.key.toLowerCase() === "l" && any) return e.preventDefault(), toggleLock();
+      if (mod && e.key.toLowerCase() === "d" && any) return e.preventDefault(), duplicate();
+      if (mod && e.key.toLowerCase() === "c" && any) return e.preventDefault(), copy();
+      if (mod && e.key.toLowerCase() === "x" && any) return e.preventDefault(), copy(selIds, true);
       if (mod && e.key.toLowerCase() === "v" && readClip().length && !e.shiftKey) {
         // image files on the system clipboard are handled by the paste event below
         return void (pasteKey.current = Date.now());
       }
-      if (e.key === "Escape") return setSel(null);
-      if ((e.key === "Delete" || e.key === "Backspace") && sel) return e.preventDefault(), remove(sel);
+      if (e.key === "Escape") return setSelIds([]);
+      if ((e.key === "Delete" || e.key === "Backspace") && any) return e.preventDefault(), remove();
       if (e.key.startsWith("Arrow")) {
         e.preventDefault();
-        if (!sel) return e.key === "ArrowLeft" ? onPrev() : e.key === "ArrowRight" ? onNext() : undefined;
+        if (!any) return e.key === "ArrowLeft" ? onPrev() : e.key === "ArrowRight" ? onNext() : undefined;
         const st = e.shiftKey ? 10 : 1;
-        const s = cur.els.find((x) => x.id === sel);
-        if (!s || s.lock) return;
-        patchEl(sel, { x: s.x + (e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0), y: s.y + (e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0) });
+        const dx = e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0;
+        const dy = e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0;
+        patchSel((s) => ({ x: s.x + dx, y: s.y + dy }), selEls.filter((s) => !s.lock).map((s) => s.id));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  /* dragging on the dotted area around the slide also draws a selection box */
+  const areaDown = useRef<(e: PointerEvent) => void>(() => {});
+  areaDown.current = (e: PointerEvent) => {
+    const tg = e.target as HTMLElement;
+    if (e.button !== 0 || ref.current?.contains(tg) || tg.closest("button,input,select,textarea,a,label,[contenteditable]")) return;
+    if (cropping) doneCrop();
+    setEditing(null);
+    startBand(e, e.shiftKey || e.metaKey || e.ctrlKey);
+  };
+  useEffect(() => {
+    if (!area) return;
+    const on = (e: PointerEvent) => areaDown.current(e);
+    area.addEventListener("pointerdown", on);
+    return () => area.removeEventListener("pointerdown", on);
+  }, [area]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -473,52 +620,80 @@ export function CanvasEditor({
   const k = fit.k || 0;
   return (
     <div className="flex w-full flex-col gap-2">
-      {/* toolbar */}
-      <div className="flex flex-wrap items-center gap-1 border border-border bg-background p-1.5 text-sm">
-        <Button variant="ghost" size="sm" onClick={() => add({ kind: "text", x: 160, y: 440, w: 1000, h: 160, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size: 96, weight: 600, color: "#111111", font: fonts[0] })}>
-          <Type /> {t("cv.text")}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), fileIn.current?.click())}>
-          <ImagePlus /> {t("cv.image")}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 760, y: 340, w: 400, h: 400, bg: colors[0] })}>
-          <Square /> {t("cv.box")}
-        </Button>
-        <span className="mx-1 h-6 w-px bg-border" />
-        <Button variant="ghost" size="sm" onClick={() => paste()} disabled={!hasClip} title={t("cv.pasteHint")}>
-          <ClipboardPaste /> {t("cv.paste")}
-        </Button>
-        <Button variant="ghost" size="icon-sm" onClick={undo} aria-label={t("cv.undo")} title={t("cv.undo")}>
-          <Undo2 />
-        </Button>
-        <Button variant="ghost" size="icon-sm" onClick={redo} aria-label={t("cv.redo")} title={t("cv.redo")}>
-          <Redo2 />
-        </Button>
-        {el && (
-          <>
+      {(() => {
+        const tb = (
+          <div className="flex flex-wrap items-center gap-1 border border-border bg-background p-1.5 text-sm">
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "text", x: 160, y: 440, w: 1000, h: 160, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size: 96, weight: 600, color: "#111111", font: fonts[0] })}>
+              <Type /> {t("cv.text")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), fileIn.current?.click())}>
+              <ImagePlus /> {t("cv.image")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 760, y: 340, w: 400, h: 400, bg: colors[0] })}>
+              <Square /> {t("cv.box")}
+            </Button>
             <span className="mx-1 h-6 w-px bg-border" />
-            <span className="ml-auto" />
-            <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, true)} aria-label={t("cv.front")} title={t("cv.front")}>
-              <ArrowUpToLine />
+            <Button variant="ghost" size="sm" onClick={() => paste()} disabled={!hasClip} title={t("cv.pasteHint")}>
+              <ClipboardPaste /> {t("cv.paste")}
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, false)} aria-label={t("cv.back")} title={t("cv.back")}>
-              <ArrowDownToLine />
+            <Button variant="ghost" size="icon-sm" onClick={undo} aria-label={t("cv.undo")} title={t("cv.undo")}>
+              <Undo2 />
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => copy(el.id)} aria-label={t("cv.copy")} title={t("cv.copy")}>
-              <Copy />
+            <Button variant="ghost" size="icon-sm" onClick={redo} aria-label={t("cv.redo")} title={t("cv.redo")}>
+              <Redo2 />
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => duplicate(el.id)} aria-label={t("cv.duplicate")} title={t("cv.duplicate")}>
-              <CopyPlus />
-            </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { lock: !el.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
-              {el.lock ? <Lock /> : <LockOpen />}
-            </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => remove(el.id)} aria-label={t("cv.delete")} title={t("cv.delete")}>
-              <Trash2 />
-            </Button>
-          </>
-        )}
-      </div>
+            {selEls.length > 0 && (
+              <>
+                <span className="mx-1 h-6 w-px bg-border" />
+                {multi && <span className="label-xs px-1 text-muted-foreground tabular-nums">{t("cv.selected", { n: selEls.length })}</span>}
+                <span className="ml-auto" />
+                {([
+                  ["l", AlignStartVertical, "cv.alignL"],
+                  ["c", AlignCenterVertical, "cv.alignC"],
+                  ["r", AlignEndVertical, "cv.alignR"],
+                  ["t", AlignStartHorizontal, "cv.alignT"],
+                  ["m", AlignCenterHorizontal, "cv.alignM"],
+                  ["b", AlignEndHorizontal, "cv.alignB"],
+                ] as const).map(([side, Icon, key]) => (
+                  <Button key={side} variant="ghost" size="icon-sm" className="hidden xl:inline-flex" onClick={() => align(side)} aria-label={t(key)} title={t(key)}>
+                    <Icon />
+                  </Button>
+                ))}
+                <span className="mx-1 hidden h-6 w-px bg-border xl:block" />
+                {multi && !groupedSel && (
+                  <Button variant="ghost" size="icon-sm" onClick={group} aria-label={t("cv.group")} title={`${t("cv.group")} · ⌘G`}>
+                    <Group />
+                  </Button>
+                )}
+                {selEls.some((e) => e.group) && (
+                  <Button variant="ghost" size="icon-sm" onClick={ungroup} aria-label={t("cv.ungroup")} title={`${t("cv.ungroup")} · ⌘⇧G`}>
+                    <Ungroup />
+                  </Button>
+                )}
+                <Button variant="ghost" size="icon-sm" onClick={() => restack(selIds, true)} aria-label={t("cv.front")} title={t("cv.front")}>
+                  <ArrowUpToLine />
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => restack(selIds, false)} aria-label={t("cv.back")} title={t("cv.back")}>
+                  <ArrowDownToLine />
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => copy()} aria-label={t("cv.copy")} title={t("cv.copy")}>
+                  <Copy />
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => duplicate()} aria-label={t("cv.duplicate")} title={t("cv.duplicate")}>
+                  <CopyPlus />
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => toggleLock()} aria-label={t("cv.lock")} title={`${t("cv.lock")} · ⌘⇧L`}>
+                  {selEls.every((e) => e.lock) ? <Lock /> : <LockOpen />}
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => remove()} aria-label={t("cv.delete")} title={t("cv.delete")}>
+                  <Trash2 />
+                </Button>
+              </>
+            )}
+          </div>
+        );
+        return bar ? createPortal(tb, bar) : tb;
+      })()}
 
       {/* stage */}
       <div className={cn("mx-auto min-w-0", zoom <= 100 ? "w-full flex-1" : "shrink-0")} style={zoom <= 100 ? { maxWidth: `${zoom}%` } : { width: `${zoom}%` }}>
@@ -526,7 +701,12 @@ export function CanvasEditor({
           ref={ref}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
           style={{ aspectRatio: "16 / 9" }}
-          onPointerDown={() => (cropping && doneCrop(), setSel(null), setEditing(null))}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            if (cropping) doneCrop();
+            setEditing(null);
+            startBand(e, e.shiftKey || e.metaKey || e.ctrlKey);
+          }}
           onPointerMove={moveTo}
           onPointerUp={end}
           onPointerCancel={end}
@@ -540,10 +720,12 @@ export function CanvasEditor({
                 .map((e) => (
                   <div
                     key={e.id}
-                    style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: e.lock && sel !== e.id ? "none" : undefined }}
+                    style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: e.lock && !selIds.includes(e.id) ? "none" : undefined }}
                     onPointerDown={(ev) => begin(ev, e.id, "move")}
                     onDoubleClick={(ev) => {
                       ev.stopPropagation();
+                      // inside a group or a multiple selection, double-click picks just this element
+                      setSelIds([e.id]);
                       if (e.kind === "text") setEditing(e.id);
                       if (e.kind === "image") e.src ? startCrop(e.id) : ((fileTarget.current = e.id), fileIn.current?.click());
                     }}
@@ -648,18 +830,30 @@ export function CanvasEditor({
                     })}
                 </div>
               )}
+              {multi && (
+                <>
+                  {selEls.map((s) => (
+                    <div key={s.id} className="pointer-events-none absolute" style={{ left: s.x, top: s.y, width: s.w, height: s.h, zIndex: 100000, outline: `${1.5 / k}px solid #7c3aed`, opacity: s.lock ? 0.5 : 1 }} />
+                  ))}
+                  {(() => {
+                    const b = bbox(selEls);
+                    return <div className="pointer-events-none absolute" style={{ left: b.x, top: b.y, width: b.w, height: b.h, zIndex: 100000, outline: `${(groupedSel ? 2 : 1) / k}px ${groupedSel ? "solid" : "dashed"} #7c3aed`, outlineOffset: 6 / k }} />;
+                  })()}
+                </>
+              )}
               {guides.x != null && <div className="pointer-events-none absolute top-0 bottom-0" style={{ left: guides.x, width: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
               {guides.y != null && <div className="pointer-events-none absolute right-0 left-0" style={{ top: guides.y, height: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
             </div>
           )}
         </div>
       </div>
+      {band && createPortal(<div className="pointer-events-none fixed z-[200] border border-[#7c3aed] bg-[#7c3aed]/10" style={{ left: band.l, top: band.t, width: band.w, height: band.h }} />, document.body)}
       {(() => {
         const dockBody = (
           <div className="bg-background text-foreground">
             {/* top line: what is selected + the main type controls, like the specimen header */}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground pb-3">
-              <span className="label-xs max-w-48 truncate">{el ? layerName(el) : t("dock.page")}</span>
+              <span className="label-xs max-w-48 truncate">{multi ? t("cv.selected", { n: selEls.length }) : el ? layerName(el) : t("dock.page")}</span>
               {el?.kind === "text" && (
                 <>
                   <DockSelect
@@ -815,6 +1009,20 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
+                {multi && (
+                  <DockRow id="measures" label={t("dock.measures")}>
+                    <DockSlider
+                      label={t("cv.opacity")}
+                      value={selEls[0].opacity ?? 1}
+                      min={0}
+                      max={1}
+                      format={(v) => `${Math.round(v * 100)}%`}
+                      onLive={(v) => live(selIds, { opacity: v >= 1 ? undefined : v })}
+                      onCommit={settle}
+                    />
+                  </DockRow>
+                )}
+
                 <DockRow
                   id="color"
                   label={t("cv.color")}
@@ -835,7 +1043,12 @@ export function CanvasEditor({
                     ) : undefined
                   }
                 >
-                  {!el ? (
+                  {multi ? (
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-muted-foreground">{t("cv.selected", { n: selEls.length })}</span>
+                      {swatches(paintSel, undefined, true)}
+                    </span>
+                  ) : !el ? (
                     <span className="flex items-center gap-3 text-xs">
                       <span className="text-muted-foreground">{t("cv.pageBg")}</span>
                       {swatches((c) => commit({ ...cur, bg: c || "#111111" }), cur.bg)}
@@ -866,12 +1079,19 @@ export function CanvasEditor({
                         {[...cur.els]
                           .sort((a, b) => (b.z ?? 1) - (a.z ?? 1))
                           .map((e, i, arr) => (
-                            <li key={e.id} className={cn("flex items-center gap-2 border-b border-border px-2 py-1 text-xs last:border-b-0", sel === e.id && "bg-accent")}>
-                              <button type="button" onClick={() => (setSel(e.id), setEditing(null))} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
+                            <li key={e.id} className={cn("flex items-center gap-2 border-b border-border px-2 py-1 text-xs last:border-b-0", selIds.includes(e.id) && "bg-accent")}>
+                              <button
+                                type="button"
+                                onClick={(ev) => {
+                                  setEditing(null);
+                                  if (ev.shiftKey || ev.metaKey || ev.ctrlKey) setSelIds((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [...s, e.id]));
+                                  else setSelIds([e.id]);
+                                }} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
                                 <span className="grid size-7 shrink-0 place-items-center overflow-hidden border border-border" style={{ background: e.kind === "box" ? e.bg : e.kind === "text" ? (e.bg ?? cur.bg) : undefined }}>
                                   {e.kind === "image" && e.src ? <img src={e.src} alt="" className="size-full object-cover" /> : e.kind === "text" ? <span style={{ color: e.color, fontFamily: e.font }}>Aa</span> : e.kind === "html" ? <span className="text-muted-foreground">◇</span> : null}
                                 </span>
                                 <span className={cn("truncate", e.lock && "text-muted-foreground")}>{layerName(e)}</span>
+                                {e.group && <Group className="size-3 shrink-0 text-muted-foreground" aria-label={t("cv.group")} />}
                                 {e.opacity != null && <span className="text-muted-foreground tabular-nums">{Math.round(e.opacity * 100)}%</span>}
                               </button>
                               <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, 1)} disabled={i === 0} aria-label={t("cv.up")} title={t("cv.up")}>
@@ -891,7 +1111,7 @@ export function CanvasEditor({
                   }
                 >
                   <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <Layers className="size-4" /> {cur.els.length} · {el ? layerName(el) : t("dock.nothingSelected")}
+                    <Layers className="size-4" /> {cur.els.length} · {multi ? t("cv.selected", { n: selEls.length }) : el ? layerName(el) : t("dock.nothingSelected")}
                   </span>
                 </DockRow>
               </div>

@@ -1,5 +1,5 @@
 import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -76,6 +76,8 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   const bulkInput = useRef<HTMLInputElement>(null);
   // The canvas editor portals its Edit mode dock here, under the stage.
   const [dockSlot, setDockSlot] = useState<HTMLDivElement | null>(null);
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
   /* Import many images at once; each lands on the slide with the same name/number. */
@@ -187,7 +189,11 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   const [zoom, setZoomRaw] = useState(100);
   const setZoom = (z: number | ((z: number) => number)) =>
     setZoomRaw((cur) => Math.round(Math.min(300, Math.max(25, typeof z === "function" ? z(cur) : z))));
-  const stage = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLElement | null>(null);
+  const stageRef = useCallback((n: HTMLElement | null) => {
+    stage.current = n;
+    setStageEl(n);
+  }, []);
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
@@ -412,8 +418,10 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
 
         {/* Stage on top, editing underneath (Edit mode dock + the tab panels) */}
         <div className="order-1 flex min-w-0 flex-col lg:order-2 lg:min-h-0 lg:flex-1">
+        {/* Canvas toolbar: fixed under the header, never scrolls or resizes with the slide (portal target) */}
+        <div ref={setBarSlot} className="shrink-0 border-b border-border bg-background px-4 py-2 empty:hidden lg:px-8" />
         <main
-          ref={stage}
+          ref={stageRef}
           className="flex flex-col gap-3 p-4 lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-auto lg:bg-muted/40 lg:p-8"
           style={{
             backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--foreground) 22%, transparent) 1px, transparent 1.2px)",
@@ -437,6 +445,8 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   onPrev={() => go(index - 1)}
                   onNext={() => go(index + 1)}
                   dock={dockSlot}
+                  bar={barSlot}
+                  area={stageEl}
                   kit={deckKit}
                 />
               ) : (
@@ -444,38 +454,41 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
                 </div>
               )}
-              <div className={cn("sticky left-0 mx-auto flex w-full items-center gap-2", !canvasSlide && !devices && "max-w-5xl")}>
-                <Button variant="ghost" size="icon-sm" onClick={() => go(index - 1)} disabled={index === 0} aria-label={t("present.prev")}>
-                  <ChevronLeft />
-                </Button>
-                <span className="label-xs tabular-nums text-muted-foreground">
-                  {String(index + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}
-                </span>
-                <Button variant="ghost" size="icon-sm" onClick={() => go(index + 1)} disabled={index === deck.slides.length - 1} aria-label={t("present.next")}>
-                  <ChevronRight />
-                </Button>
-                {devices ? <span className="ml-auto" /> : (
-                <div className="label-xs ml-auto flex items-center gap-1 text-muted-foreground" title={t("editor.zoomHint")}>
-                  <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z / 1.2)} aria-label={t("editor.zoomOut")}>
-                    <Minus />
-                  </Button>
-                  <input type="range" min={25} max={300} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
-                  <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z * 1.2)} aria-label={t("editor.zoomIn")}>
-                    <Plus />
-                  </Button>
-                  <button type="button" className="w-12 tabular-nums hover:text-foreground" onClick={() => setZoom(100)} title={t("editor.zoomFit")}>
-                    {zoom}%
-                  </button>
-                </div>
-                )}
-                <span className="label-xs text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
-              </div>
             </>
           ) : (
             <p className="text-center text-muted-foreground">{t("editor.selectSlide")}</p>
           )}
           </div>
         </main>
+        {/* Slide nav + zoom: fixed at the bottom of the stage, above the dock */}
+        {slide && (
+        <div className="flex shrink-0 items-center gap-2 border-t border-border bg-background px-4 py-1.5 lg:px-8">
+          <Button variant="ghost" size="icon-sm" onClick={() => go(index - 1)} disabled={index === 0} aria-label={t("present.prev")}>
+            <ChevronLeft />
+          </Button>
+          <span className="label-xs tabular-nums text-muted-foreground">
+            {String(index + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}
+          </span>
+          <Button variant="ghost" size="icon-sm" onClick={() => go(index + 1)} disabled={index === deck.slides.length - 1} aria-label={t("present.next")}>
+            <ChevronRight />
+          </Button>
+          {devices ? <span className="ml-auto" /> : (
+          <div className="label-xs ml-auto flex items-center gap-1 text-muted-foreground" title={t("editor.zoomHint")}>
+            <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z / 1.2)} aria-label={t("editor.zoomOut")}>
+              <Minus />
+            </Button>
+            <input type="range" min={25} max={300} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
+            <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z * 1.2)} aria-label={t("editor.zoomIn")}>
+              <Plus />
+            </Button>
+            <button type="button" className="w-12 tabular-nums hover:text-foreground" onClick={() => setZoom(100)} title={t("editor.zoomFit")}>
+              {zoom}%
+            </button>
+          </div>
+          )}
+          <span className="label-xs text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
+        </div>
+        )}
         {/* Footer: the canvas Edit mode dock (text, colour, adjustments) — portal target */}
         <div ref={setDockSlot} className={cn("shrink-0 border-t border-foreground bg-background px-4 pt-3 pb-4 lg:max-h-[46vh] lg:overflow-y-auto lg:px-8", !(canvasSlide && !devices) && "hidden")} />
         </div>

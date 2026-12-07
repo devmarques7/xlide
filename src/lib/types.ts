@@ -77,6 +77,8 @@ export interface CanvasEl {
   rot?: number;
   opacity?: number;
   lock?: boolean;
+  /** Group id: elements with the same id are selected and moved together. */
+  group?: string;
   /** Text (per language). */
   text?: LText;
   font?: string;
