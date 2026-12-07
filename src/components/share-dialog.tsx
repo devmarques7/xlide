@@ -1,4 +1,4 @@
-import { Check, Copy, Share2, Wifi } from "lucide-react";
+import { Check, Copy, ExternalLink, Share2, Wifi } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -62,6 +62,7 @@ export function ShareDialog({ id, title, open, onOpenChange }: { id: string; tit
   const { t } = usePrefs();
   const { origin } = usePublicOrigin();
   const url = appUrl(origin, `/view/${id}`);
+  const siteUrl = appUrl(origin, `/s/${id}`);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -71,6 +72,16 @@ export function ShareDialog({ id, title, open, onOpenChange }: { id: string; tit
         </DialogHeader>
         <QrBlock url={url} caption={t("share.scan")} />
         <CopyField value={url} />
+        <div className="space-y-2 border-t border-border pt-4">
+          <p className="text-sm font-medium">{t("share.site")}</p>
+          <p className="text-xs text-muted-foreground">{t("share.siteDesc")}</p>
+          <CopyField value={siteUrl} />
+          <Button variant="outline" size="sm" asChild>
+            <a href={siteUrl} target="_blank" rel="noreferrer">
+              <ExternalLink /> {t("share.openSite")}
+            </a>
+          </Button>
+        </div>
         <LanHint />
         {"share" in navigator && (
           <Button variant="outline" onClick={() => navigator.share({ title, url }).catch(() => {})}>

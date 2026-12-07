@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { downloadPdf } from "@/lib/pdf";
 import { usePrefs } from "@/lib/prefs";
 import { builtinDeck, usePresentation } from "@/lib/store";
+import { useRemoteDeck } from "@/lib/use-remote-deck";
 import { LOCALES, tx, type Locale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { FillProvider, FillSlide } from "@/slides/fill";
@@ -25,13 +26,16 @@ function loadAnswers(key: string): Record<string, string> {
  * `fill` (public /fill/:id): empty answer cells and image slots can be filled
  * in first; answers stay in this browser only.
  */
-export default function Print({ fill = false }: { fill?: boolean }) {
+export default function Print({ fill = false, site = false }: { fill?: boolean; site?: boolean }) {
   const { id } = useParams();
   const [params] = useSearchParams();
   const { t } = usePrefs();
   // Memoised: a fresh builtin copy gets new slide ids, which would remount the fields on every keystroke.
   const shipped = useMemo(() => (id ? builtinDeck(id) : undefined), [id]);
-  const deck = usePresentation(id) ?? shipped;
+  // the public site (/s/:id/pdf) has no local copy: read the deck from the server
+  const remote = useRemoteDeck(site ? id : undefined);
+  const local = usePresentation(id);
+  const deck = (site ? remote.deck : local) ?? shipped;
   const asked = params.get("lang") as Locale | null;
   const lang = deck && asked && LOCALES.includes(asked) ? asked : deck?.defaultLanguage ?? "pt";
 
@@ -81,7 +85,7 @@ export default function Print({ fill = false }: { fill?: boolean }) {
     if (deck) document.title = tx(deck.title, lang, deck.defaultLanguage);
   }, [deck, lang]);
 
-  if (!deck) return <p className="p-8 text-muted-foreground">{t("editor.notFound")}</p>;
+  if (!deck) return site && remote.loading ? null : <p className="p-8 text-muted-foreground">{t("editor.notFound")}</p>;
 
   return (
     <div className={cn("print-deck", progress && "exporting")} style={{ "--fit": fit } as CSSProperties}>
@@ -90,7 +94,7 @@ export default function Print({ fill = false }: { fill?: boolean }) {
           <span />
         ) : (
           <Button variant="ghost" size="sm" asChild>
-            <Link to={`/p/${deck.id}`}>
+            <Link to={site ? `/s/${deck.id}?lang=${lang}` : `/p/${deck.id}`}>
               <ArrowLeft /> {t("nav.back")}
             </Link>
           </Button>

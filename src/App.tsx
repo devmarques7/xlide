@@ -23,6 +23,7 @@ import Play from "@/pages/Play";
 import Print from "@/pages/Print";
 import Remote from "@/pages/Remote";
 import Viewer from "@/pages/Viewer";
+import Site from "@/pages/Site";
 
 /** O XLIDE abre na Visão geral (/v2/inicio.html). Sem o Supabase (modo local), "/" segue sendo o painel de slides. */
 function Home() {
@@ -90,6 +91,9 @@ export default function App() {
           {/* Audience view is public: shared by link / QR. */}
           <Route path="/board/:id" element={<BoardViewPage />} />
           <Route path="/view/:id" element={<Viewer />} />
+          {/* Public site: the deck as a responsive page + PDF download. */}
+          <Route path="/s/:id" element={<Site />} />
+          <Route path="/s/:id/pdf" element={<Print site />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Router>
