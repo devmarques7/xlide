@@ -29,6 +29,10 @@
       "destination": "/api/x/backgrounds"
     },
     {
+      "source": "/api/video",
+      "destination": "/api/x/video"
+    },
+    {
       "source": "/v2",
       "destination": "/v2/inicio.html"
     },

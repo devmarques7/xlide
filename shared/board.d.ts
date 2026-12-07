@@ -114,7 +114,7 @@ export interface Board {
 }
 
 export interface VideoInfo {
-  provider: "instagram" | "youtube" | "tiktok" | "file";
+  provider: "instagram" | "youtube" | "tiktok" | "vimeo" | "file";
   id: string;
   url: string;
   embed: string;
@@ -133,6 +133,8 @@ export const MCP_INSTRUCTIONS: string;
 export function estimateH(n: BoardNode): number;
 export function newId(prefix?: string): string;
 export function parseVideo(url: string | undefined): VideoInfo | null;
+/** The username when the link is an Instagram profile (instagram.com/name), not a post. */
+export function parseInstagramProfile(url: string | undefined): string | null;
 export function cleanNode(raw: unknown, fallbackId?: string): BoardNode;
 export function normalizeBoard(raw: unknown): Board;
 export function layoutBoard(board: Board, all?: boolean): Board;

@@ -72,6 +72,16 @@ export function parseVideo(url) {
       autoplay: true, poster: null,
     };
   }
+  m = u.match(/vimeo\.com\/(?:video\/|channels\/[\w-]+\/)?(\d{6,})/i);
+  if (m) {
+    const base = `https://player.vimeo.com/video/${m[1]}?autoplay=1&loop=1`;
+    return {
+      provider: "vimeo", id: m[1], url: u, embed: base,
+      inline: `${base}&muted=1&background=1`,
+      play: base,
+      autoplay: true, poster: null,
+    };
+  }
   if (/^https?:\/\/.+\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(u) || u.startsWith("/api/")) {
     return { provider: "file", id: u, url: u, embed: u, inline: u, play: u, autoplay: true, poster: null };
   }
@@ -179,6 +189,13 @@ export function addMoodItems(board, list) {
 /* ───────── Instagram profiles mentioned in a board ───────── */
 
 const IG_RESERVED = new Set(["p", "reel", "reels", "tv", "explore", "stories", "accounts", "direct", "about", "legal", "developer", "api", "embed", "s"]);
+
+/** The username when the link is a profile (instagram.com/name), not a post or reel. */
+export function parseInstagramProfile(url) {
+  const m = String(url ?? "").trim().match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/([A-Za-z0-9_.]{1,30})\/?(?:\?.*)?$/i);
+  if (!m || IG_RESERVED.has(m[1].toLowerCase())) return null;
+  return m[1].toLowerCase();
+}
 
 /**
  * Every Instagram link on the board, with where it appears. A link names its

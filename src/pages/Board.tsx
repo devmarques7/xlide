@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { BoardShareDialog } from "./board/share";
 import { KIND_ICON, NodeCard, videoPoster } from "./board/cards";
 import { ReelPlayer } from "./board/reel-player";
+import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
 import { Moodboard, type View as MoodViewState } from "./board/moodboard";
 import { ProfilesDock } from "./board/profiles-dock";
 import { Inspector, MapPalette, NodeDetail, Overview } from "./board/side-panel";
@@ -328,14 +329,24 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
   };
   const pos = (n: BoardNode) => ({ x: at(n).x + (drag?.id === n.id ? drag.dx : 0), y: at(n).y + (drag?.id === n.id ? drag.dy : 0) });
   const sizeOf = (n: BoardNode) => sizes[n.id] ?? { w: NODE_W[n.kind], h: 160 };
+  const linkVersion = useLinkVideoVersion();
+  /** Reels, plus link cards whose page holds a video (they play in the same player). */
+  const asVideo = useCallback((n: BoardNode | undefined): BoardNode | null => {
+    if (!n) return null;
+    if (n.kind === "video") return n;
+    if (n.kind !== "asset") return null;
+    const v = linkVideo(n.url);
+    return v ? { ...n, kind: "video", video: v } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkVersion]);
   const videos = useMemo(() => {
     const o = outline(board);
-    const order = [...o.stages.flatMap((s) => s.items), ...o.loose].filter((n) => n.kind === "video").map((n) => n.id);
-    return nodes.filter((n) => n.kind === "video").sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  }, [board, nodes]);
+    const order = [...o.stages.flatMap((s) => s.items), ...o.loose].map((n) => n.id);
+    return nodes.map(asVideo).filter((v): v is BoardNode => !!v).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }, [board, nodes, asVideo]);
   const playerVideos = useMemo(
-    () => (playList ? playList.map((id) => byId.get(id)).filter((v): v is BoardNode => v?.kind === "video") : videos),
-    [playList, videos, byId],
+    () => (playList ? playList.map((id) => asVideo(byId.get(id))).filter((v): v is BoardNode => !!v) : videos),
+    [playList, videos, byId, asVideo],
   );
   useEffect(() => setEditCard(false), [selected]);
   const stageOf = useCallback(

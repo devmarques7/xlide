@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { parseVideo } from "../../../shared/board.js";
 import type { BoardNode } from "@/lib/boards";
 import { usePrefs } from "@/lib/prefs";
+import { isWideVideo } from "@/lib/link-video";
+import { cn } from "@/lib/utils";
 
 /**
  * Full-screen vertical player, like Reels: one video per screen, swipe, wheel or
@@ -80,7 +82,13 @@ export function ReelPlayer({ videos, start, index, onIndex, stageOf, onClose }: 
         <img src={n?.poster || info?.poster || ""} alt="" className="absolute inset-0 size-full scale-110 object-cover opacity-30 blur-3xl" />
       ) : null}
 
-      <div key={n?.id} className="relative h-dvh max-h-dvh w-[min(100vw,calc(100dvh*9/16))] bg-black">
+      <div
+        key={n?.id}
+        className={cn(
+          "relative bg-black",
+          isWideVideo(n?.video) ? "aspect-video w-[min(100vw,calc(100dvh*16/9))] max-h-dvh" : "h-dvh max-h-dvh w-[min(100vw,calc(100dvh*9/16))]",
+        )}
+      >
         {!info ? (
           <p className="grid h-full place-items-center p-8 text-center text-sm opacity-70">{t("board.noVideo")}</p>
         ) : info.provider === "file" ? (

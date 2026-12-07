@@ -17,6 +17,7 @@ import { boardStoreSb, deckStore, hasSupabase } from "../api/_supabase.js";
 import eventsHandler from "../api/_events.js";
 import { callLiveTool, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "../api/_live.js";
 import auditHandler from "../api/_audit.js";
+import videoHandler from "../api/_video.js";
 import { guard, requireActor, runAs } from "../api/_auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,7 @@ if (hasSupabase) {
   app.delete("/api/boards/:id", wrap(async (req, res) => { if (!(await guard(req, res, "edit"))) return; await boardStoreSb.del(req.params.id); res.json({ ok: true }); }));
   console.log("Dados: Supabase", process.env.SUPABASE_URL);
 }
+app.get("/api/video", (req, res) => videoHandler(req, res).catch(() => res.json({ video: null })));
 app.post("/api/events", (req, res) => eventsHandler(req, res).catch(() => res.status(204).end()));
 app.get("/api/audit", (req, res) => auditHandler(req, res).catch((e) => res.status(502).json({ error: String(e.message || e) })));
 app.get("/api/presentations", (_req, res) => res.json(Object.values(db)));

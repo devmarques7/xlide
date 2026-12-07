@@ -4,8 +4,10 @@ import {
 import { useRef, type CSSProperties } from "react";
 import { usePrefs } from "@/lib/prefs";
 import { VideoTile } from "./inline-video";
+import { InstagramFeedCard } from "./instagram-feed";
+import { isWideVideo, useLinkVideo } from "@/lib/link-video";
 import { PlatformRow } from "./platforms";
-import { NODE_W, parseVideo } from "../../../shared/board.js";
+import { NODE_W, parseInstagramProfile, parseVideo } from "../../../shared/board.js";
 import type { BoardNode, NodeKind } from "@/lib/boards";
 import { cn } from "@/lib/utils";
 
@@ -335,28 +337,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
 
       {n.kind === "video" && <VideoCard node={n} ring={!!selected} onPlay={onPlay} />}
 
-      {n.kind === "asset" && (
-        <div className={cn(shell, ring, "p-2")}>
-          <div
-            className="grid aspect-[4/3] place-items-center"
-            style={{ background: (n.file_type ?? "").toLowerCase().includes("pdf") ? accent : "var(--foreground)" }}
-          >
-            {(() => {
-              const Icon = assetIcon(n.file_type);
-              return (
-                <div className="flex flex-col items-center gap-2 text-white">
-                  <Icon className="size-8" strokeWidth={1.5} />
-                  {n.file_type && <span className="label-xs bg-black/25 px-1.5 text-[10px]">{n.file_type}</span>}
-                </div>
-              );
-            })()}
-          </div>
-          <div className="px-1 pt-2 pb-1 text-center">
-            <h3 className="break-words text-sm font-medium">{rich(n.title)}</h3>
-            <p className="break-words text-xs text-muted-foreground">{n.subtitle ?? n.url?.replace(/^https?:\/\/(www\.)?/, "") ?? ""}</p>
-          </div>
-        </div>
-      )}
+      {n.kind === "asset" && <AssetCard node={n} accent={accent} shell={shell} ring={ring} onPlay={onPlay} rich={rich} />}
 
       {n.kind === "list" && (
         <div className={cn(shell, ring)}>
@@ -398,6 +379,65 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
         </div>
       )}
     </div>
+  );
+}
+
+type Rich = (text: string) => React.ReactNode;
+
+/**
+ * A link card. A video link (or a page with a video in it) plays here like a reel;
+ * an Instagram profile shows its feed; anything else stays a link tile.
+ */
+function AssetCard({ node: n, accent, shell, ring, onPlay, rich }: { node: BoardNode; accent: string; shell: string; ring: string | false; onPlay: (id: string) => void; rich: Rich }) {
+  const igUser = parseInstagramProfile(n.url);
+  const video = useLinkVideo(igUser ? undefined : n.url);
+  if (igUser) return <InstagramFeedCard user={igUser} title={n.title} ring={ring || undefined} className={shell} />;
+  if (video) {
+    const wide = isWideVideo(video) || parseVideo(video)?.provider === "file";
+    return (
+      <div className={cn(shell, ring, "p-2")}>
+        <VideoTile
+          url={video}
+          poster={n.poster || parseVideo(video)?.poster}
+          onExpand={() => onPlay(n.id)}
+          className={cn("w-full", wide ? "aspect-video" : "aspect-[9/16]")}
+        />
+        <div className="px-1 pt-2 pb-1 text-center">
+          <h3 className="break-words text-sm font-medium">{rich(n.title)}</h3>
+          <a
+            href={n.url}
+            target="_blank"
+            rel="noreferrer"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="break-words text-xs text-muted-foreground hover:underline"
+          >
+            {n.subtitle ?? n.url?.replace(/^https?:\/\/(www\.)?/, "") ?? ""}
+          </a>
+        </div>
+      </div>
+    );
+  }
+  return (
+        <div className={cn(shell, ring, "p-2")}>
+          <div
+            className="grid aspect-[4/3] place-items-center"
+            style={{ background: (n.file_type ?? "").toLowerCase().includes("pdf") ? accent : "var(--foreground)" }}
+          >
+            {(() => {
+              const Icon = assetIcon(n.file_type);
+              return (
+                <div className="flex flex-col items-center gap-2 text-white">
+                  <Icon className="size-8" strokeWidth={1.5} />
+                  {n.file_type && <span className="label-xs bg-black/25 px-1.5 text-[10px]">{n.file_type}</span>}
+                </div>
+              );
+            })()}
+          </div>
+          <div className="px-1 pt-2 pb-1 text-center">
+            <h3 className="break-words text-sm font-medium">{rich(n.title)}</h3>
+            <p className="break-words text-xs text-muted-foreground">{n.subtitle ?? n.url?.replace(/^https?:\/\/(www\.)?/, "") ?? ""}</p>
+          </div>
+        </div>
   );
 }
 

@@ -90,7 +90,7 @@ export function InlineVideo({ url, poster, className, active = false }: { url?: 
       {live && info.provider === "file" && (
         <video src={info.inline} autoPlay muted loop playsInline preload="auto" className="pointer-events-none absolute inset-0 size-full object-cover" />
       )}
-      {live && (info.provider === "youtube" || info.provider === "tiktok") && (
+      {live && (info.provider === "youtube" || info.provider === "tiktok" || info.provider === "vimeo") && (
         <iframe
           src={info.inline}
           title="video"
