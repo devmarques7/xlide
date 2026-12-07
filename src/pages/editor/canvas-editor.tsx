@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, Layers, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, Layers, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Move, Plus, Redo2, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
 import { tx, type CanvasEl, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlToRich, richToHtml, textStyle, useCanvasFit } from "@/slides/canvas";
+import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit } from "@/slides/canvas";
 import { loadFont } from "@/slides/fonts";
 
 type Kit = { id: string; title: string; colors: string[]; fonts: string[] };
@@ -17,6 +17,19 @@ type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; 
 
 const BASE_FONTS = ["Clash Grotesk", "Switzer", "JetBrains Mono", "Instrument Serif", "Inter", "Archivo", "Space Grotesk", "Playfair Display"];
 const BASE_COLORS = ["#111111", "#FFFFFF", "#EEEBE4", "#8E8D89", "#CFCFCB", "#FF4D1F"];
+/** Where the whole photo sits (page px, relative to its frame) for cover + pos + crop zoom. */
+function cropGeo(e: CanvasEl, n: { w: number; h: number }) {
+  const z = Math.max(1, e.crop ?? 1);
+  const s = Math.max(e.w / n.w, e.h / n.h) * z;
+  const dw = n.w * s;
+  const dh = n.h * s;
+  const [px, py] = (e.pos ?? "50% 50%").split(" ").map((v) => {
+    const f = parseFloat(v) / 100;
+    return Number.isFinite(f) ? f : 0.5;
+  });
+  return { dw, dh, left: -(px ?? 0.5) * (dw - e.w), top: -(py ?? 0.5) * (dh - e.h), z };
+}
+
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const SNAP = 10;
 
@@ -106,6 +119,19 @@ export function CanvasEditor({
   const [kitId, setKitId] = useState<string>("");
   const cur = draft ?? canvas;
   const el = cur.els.find((e) => e.id === sel) ?? null;
+  // Reposition mode (double-click a photo): the whole photo shows, drag it to the focus point, wheel/slider zooms.
+  const [cropping, setCropping] = useState<string | null>(null);
+  const cropEl = cropping ? (cur.els.find((e) => e.id === cropping) ?? null) : null;
+  const [nat, setNat] = useState<{ src: string; w: number; h: number } | null>(null);
+  const cropDrag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const cropBox = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const src = cropEl?.src;
+    if (!src || nat?.src === src) return;
+    const im = new Image();
+    im.onload = () => setNat({ src, w: im.naturalWidth || 1, h: im.naturalHeight || 1 });
+    im.src = src;
+  }, [cropEl?.src, nat?.src]);
 
   useEffect(() => canvasFonts(canvas), [canvas]);
 
@@ -124,6 +150,33 @@ export function CanvasEditor({
     onChange(next);
   };
   const patchEl = (id: string, patch: Partial<CanvasEl>) => commit({ ...cur, els: cur.els.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
+  const setCrop = (patch: Partial<CanvasEl>) => {
+    if (!cropping) return;
+    setDraft({ ...cur, els: cur.els.map((e) => (e.id === cropping ? { ...e, ...patch } : e)) });
+  };
+  const startCrop = (id: string) => {
+    const target = cur.els.find((x) => x.id === id);
+    if (!target?.src || target.lock) return;
+    setSel(id);
+    setCropping(id);
+    if (target.fit === "contain") patchEl(id, { fit: "cover" });
+  };
+  const doneCrop = () => {
+    if (draft) commit(draft);
+    cropDrag.current = null;
+    setCropping(null);
+  };
+  const zoomCrop = (z: number) => setCrop({ crop: Math.round(Math.min(4, Math.max(1, z)) * 100) / 100 });
+  useEffect(() => {
+    const box = cropBox.current;
+    if (!box || !cropEl) return;
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault();
+      zoomCrop((cropEl.crop ?? 1) * (1 - ev.deltaY * 0.0015));
+    };
+    box.addEventListener("wheel", onWheel, { passive: false });
+    return () => box.removeEventListener("wheel", onWheel);
+  });
   const add = (e: Omit<CanvasEl, "id" | "z">) => {
     const z = Math.max(1, ...cur.els.map((x) => x.z ?? 1)) + 1;
     const n = { ...e, id: uid("e_"), z } as CanvasEl;
@@ -296,6 +349,10 @@ export function CanvasEditor({
     const onKey = (e: KeyboardEvent) => {
       const tg = e.target as HTMLElement;
       if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      if (cropping) {
+        if (e.key === "Escape" || e.key === "Enter") (e.preventDefault(), doneCrop());
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? redo() : undo();
       if (mod && e.key.toLowerCase() === "d" && sel) return e.preventDefault(), duplicate(sel);
@@ -512,7 +569,7 @@ export function CanvasEditor({
           ref={ref}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
           style={{ aspectRatio: "16 / 9" }}
-          onPointerDown={() => (setSel(null), setEditing(null))}
+          onPointerDown={() => (cropping && doneCrop(), setSel(null), setEditing(null))}
           onPointerMove={moveTo}
           onPointerUp={end}
           onPointerCancel={end}
@@ -531,7 +588,7 @@ export function CanvasEditor({
                     onDoubleClick={(ev) => {
                       ev.stopPropagation();
                       if (e.kind === "text") setEditing(e.id);
-                      if (e.kind === "image") ((fileTarget.current = e.id), fileIn.current?.click());
+                      if (e.kind === "image") e.src ? startCrop(e.id) : ((fileTarget.current = e.id), fileIn.current?.click());
                     }}
                   >
                     <ElBody
@@ -574,7 +631,49 @@ export function CanvasEditor({
                   </div>
                 ))}
               {/* selection box with handles (sizes counter-scaled so they stay the same on screen) */}
-              {el && editing !== el.id && (
+              {cropEl?.src && nat?.src === cropEl.src && (() => {
+                const g = cropGeo(cropEl, nat);
+                const img = (extra: React.CSSProperties) => (
+                  <img src={cropEl.src} alt="" draggable={false} style={{ position: "absolute", width: g.dw, height: g.dh, maxWidth: "none", filter: imageFilter(cropEl), ...extra }} />
+                );
+                return (
+                  <div
+                    ref={cropBox}
+                    className="absolute"
+                    style={{ left: cropEl.x + g.left, top: cropEl.y + g.top, width: g.dw, height: g.dh, zIndex: 100002, cursor: cropDrag.current ? "grabbing" : "grab", touchAction: "none" }}
+                    onPointerDown={(ev) => {
+                      ev.stopPropagation();
+                      const p = toPage(ev);
+                      cropDrag.current = { x: p.x, y: p.y, left: g.left, top: g.top };
+                      (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
+                    }}
+                    onPointerMove={(ev) => {
+                      const d = cropDrag.current;
+                      if (!d) return;
+                      ev.stopPropagation();
+                      const p = toPage(ev);
+                      const ox = g.dw - cropEl.w;
+                      const oy = g.dh - cropEl.h;
+                      const left = Math.min(0, Math.max(-ox, d.left + p.x - d.x));
+                      const top = Math.min(0, Math.max(-oy, d.top + p.y - d.y));
+                      const px = ox > 0.5 ? (-left / ox) * 100 : 50;
+                      const py = oy > 0.5 ? (-top / oy) * 100 : 50;
+                      setCrop({ pos: `${px.toFixed(1)}% ${py.toFixed(1)}%` });
+                    }}
+                    onPointerUp={(ev) => (ev.stopPropagation(), (cropDrag.current = null))}
+                    onPointerCancel={() => (cropDrag.current = null)}
+                    onDoubleClick={(ev) => (ev.stopPropagation(), doneCrop())}
+                  >
+                    {/* the whole photo, dimmed outside the frame */}
+                    {img({ left: 0, top: 0, opacity: 0.4 })}
+                    <div className="absolute overflow-hidden" style={{ left: -g.left, top: -g.top, width: cropEl.w, height: cropEl.h, outline: `${2 / k}px solid #7c3aed` }}>
+                      {img({ left: g.left, top: g.top })}
+                    </div>
+                    <div className="pointer-events-none absolute inset-0" style={{ outline: `${1 / k}px dashed rgba(255,255,255,0.7)` }} />
+                  </div>
+                );
+              })()}
+              {el && editing !== el.id && cropping !== el.id && (
                 <div className="pointer-events-none absolute" style={{ left: el.x, top: el.y, width: el.w, height: el.h, zIndex: 100000, outline: `${2 / k}px solid #7c3aed` }}>
                   {!el.lock &&
                     HANDLES.map((h) => {
@@ -653,6 +752,22 @@ export function CanvasEditor({
                 </label>
               );
             })}
+            <div className="space-y-1">
+              <Button variant={cropping === el.id ? "default" : "outline"} size="sm" className="w-full" onClick={() => (cropping === el.id ? doneCrop() : startCrop(el.id))} disabled={!el.src}>
+                <Move /> {cropping === el.id ? t("cv.cropDone") : t("cv.crop")}
+              </Button>
+              <label className="flex items-center gap-2">
+                <span className="w-12 shrink-0">{t("cv.cropZoom")}</span>
+                <input
+                  type="range" min={1} max={4} step={0.01} value={el.crop ?? 1}
+                  onChange={(ev) => (cropping === el.id ? zoomCrop(+ev.target.value) : setDraft({ ...cur, els: cur.els.map((x) => (x.id === el.id ? { ...x, crop: +ev.target.value, fit: "cover" } : x)) }))}
+                  onPointerUp={() => cropping !== el.id && draft && commit(draft)}
+                  className="min-w-0 flex-1" aria-label={t("cv.cropZoom")}
+                />
+                <span className="w-10 text-right tabular-nums">{Math.round((el.crop ?? 1) * 100)}%</span>
+              </label>
+              {cropping === el.id && <p className="text-muted-foreground">{t("cv.cropHint")}</p>}
+            </div>
             <div>
               <span>{t("cv.framing")}</span>
               <div className="mt-1 grid grid-cols-3 gap-1">

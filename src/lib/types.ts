@@ -97,6 +97,8 @@ export interface CanvasEl {
   fit?: "cover" | "contain";
   /** object-position, e.g. "50% 40%". */
   pos?: string;
+  /** Zoom of the photo inside its frame (1 = just covers it); scales around `pos`. */
+  crop?: number;
   gray?: boolean;
   /** Image adjustments: brightness, contrast, saturation (1 = original) and blur in px. */
   bri?: number;

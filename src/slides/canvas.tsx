@@ -149,12 +149,23 @@ export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Lo
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
   if (el.kind === "image")
     return el.src ? (
-      <img
-        src={el.src}
-        alt=""
-        draggable={false}
-        style={{ width: "100%", height: "100%", objectFit: el.fit ?? "cover", objectPosition: el.pos ?? "50% 50%", filter: imageFilter(el), display: "block" }}
-      />
+      <div style={{ width: "100%", height: "100%", overflow: "hidden" }}>
+        <img
+          src={el.src}
+          alt=""
+          draggable={false}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: el.fit ?? "cover",
+            objectPosition: el.pos ?? "50% 50%",
+            filter: imageFilter(el),
+            display: "block",
+            // zoom keeps the focus point (pos) still: same point of the photo stays at the same point of the frame
+            ...(el.crop && el.crop > 1 && el.fit !== "contain" && { transform: `scale(${el.crop})`, transformOrigin: el.pos ?? "50% 50%" }),
+          }}
+        />
+      </div>
     ) : (
       <div className="xs-cv-empty">
         <span>＋</span>
