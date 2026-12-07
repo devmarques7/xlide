@@ -18,6 +18,7 @@ import eventsHandler from "../api/_events.js";
 import { callLiveTool, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "../api/_live.js";
 import auditHandler from "../api/_audit.js";
 import videoHandler from "../api/_video.js";
+import { storeImage } from "../api/_imagestore.js";
 import { guard, requireActor, runAs } from "../api/_auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -138,7 +139,7 @@ app.post("/api/mcp", async (req, res) => {
   const actor = await requireActor(req, res, "edit");
   if (!actor) return;
   const origin = `${req.protocol}://${req.headers["x-forwarded-host"] || req.headers.host}`;
-  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, hasSupabase ? boardStoreSb : boardStore, origin, { renderPreview, extraTools: LIVE_TOOLS, extraCall: callLiveTool, extraInstructions: LIVE_INSTRUCTIONS }));
+  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, hasSupabase ? boardStoreSb : boardStore, origin, { renderPreview, storeImage: (d, t) => (process.env.BLOB_READ_WRITE_TOKEN || process.env.REDIS_URL ? storeImage(d, t) : Promise.resolve(`data:${t};base64,${d}`)), extraTools: LIVE_TOOLS, extraCall: callLiveTool, extraInstructions: LIVE_INSTRUCTIONS }));
   if (!body) return res.status(status).end();
   res.status(status).json(body);
 });

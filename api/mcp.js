@@ -6,6 +6,7 @@ import { boardStore, originOf } from "./_boards.js";
 import { requireActor, runAs } from "./_auth.js";
 import { needRedis, noStore } from "./_redis.js";
 import { renderPreview } from "./_preview.js";
+import { storeImage } from "./_imagestore.js";
 import { callLiveTool, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "./_live.js";
 import { CONTEXT_MD, SKILL_MD } from "../shared/skill.js";
 
@@ -26,7 +27,7 @@ export default async function handler(req, res) {
   const actor = await requireActor(req, res, "edit");
   if (!actor) return;
   if (needRedis(res, { supabaseOk: true })) return;
-  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, boardStore, originOf(req), { renderPreview, extraTools: LIVE_TOOLS, extraCall: callLiveTool, extraInstructions: LIVE_INSTRUCTIONS, resources: RESOURCES, prompts: PROMPTS }));
+  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, boardStore, originOf(req), { renderPreview, storeImage, extraTools: LIVE_TOOLS, extraCall: callLiveTool, extraInstructions: LIVE_INSTRUCTIONS, resources: RESOURCES, prompts: PROMPTS }));
   if (!body) return res.status(status).end();
   res.status(status).json(body);
 }

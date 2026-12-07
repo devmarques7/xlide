@@ -99,6 +99,27 @@ const MOOD_SIZE = {
   video: [200, 356], text: [240, 60], draw: [200, 200], shape: [160, 120], type: [560, 340], divider: [800, 40], gallery: [560, 640],
 };
 
+/** Folder-style key of a block title: "1 · A batalha" → "a-batalha" (accents and leading numbers dropped). */
+export function blockKey(title) {
+  return String(title ?? "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/^[\s\d.·\-_)]+/, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** The gallery block a name points to: its id, its title, or a folder name like "01-a-batalha". */
+export function findGallery(items, name) {
+  const g = (items ?? []).filter((i) => i.type === "gallery");
+  const q = String(name ?? "").trim();
+  if (!q) return null;
+  const byId = g.find((i) => i.id === q);
+  if (byId) return byId;
+  const k = blockKey(q);
+  return g.find((i) => blockKey(i.title) === k) ?? g.find((i) => k && blockKey(i.title).includes(k)) ?? null;
+}
+
 /** Columns for a gallery block of n slots (2 → 2, 3 → 3, 4 → 2×2, 6 → 3×2, 8 → 4×2, 10 → 5×2, 12 → 4×3). */
 export function galleryCols(n) {
   return n <= 2 ? 2 : n === 3 ? 3 : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 4;
@@ -779,6 +800,34 @@ const TOOLS = [
     },
   },
   {
+    name: "gallery_folders",
+    description:
+      "List the moodboard's image blocks (gallery items) with the folder name to use for each one (e.g. '01-a-batalha'), how many slots and images it has. " +
+      "Use it to prepare a references folder: one subfolder per block, named like this, so add_gallery_images can put each image in the right block.",
+    inputSchema: { type: "object", properties: { board_id: { type: "string" } }, required: ["board_id"] },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "add_gallery_images",
+    description:
+      "Put images into a moodboard image block (gallery). block = the block's id, title or folder name ('a-batalha', '01-a-batalha', '1 · A batalha'). " +
+      "images: up to 8 per call, each { url } (https image link) or { data, type } (base64 JPEG/PNG/WebP, max ~3 MB each; compress before sending). " +
+      "Images are appended (replace: true clears the block first); the block grows its slot count to fit, up to 12. Returns the block with its images.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        board_id: { type: "string" },
+        block: { type: "string" },
+        images: {
+          type: "array",
+          items: { type: "object", properties: { url: { type: "string" }, data: { type: "string" }, type: { type: "string" } } },
+        },
+        replace: { type: "boolean" },
+      },
+      required: ["board_id", "block", "images"],
+    },
+  },
+  {
     name: "read_moodboard",
     description:
       "Read the moodboard's gallery blocks with their images, to analyse them: for each block its title, keywords, vision line and images (returned as real images you can see, labelled with the block they belong to). " +
@@ -970,6 +1019,46 @@ async function callTool(name, args, store, origin, ctx = {}) {
       const added = addMoodItems(b, items);
       await save(b);
       return { added: added.map((i) => i.id) };
+    }
+    case "gallery_folders": {
+      const b = await load();
+      const g = (b.mood?.items ?? []).filter((i) => i.type === "gallery").sort((a, c) => a.y - c.y || a.x - c.x);
+      return {
+        board_id: b.id,
+        blocks: g.map((i) => {
+          const num = String(i.title ?? "").match(/^\s*(\d+)/)?.[1];
+          const key = blockKey(i.title) || i.id;
+          return { id: i.id, title: i.title ?? "", folder: num ? `${num.padStart(2, "0")}-${key}` : key, group: i.group, slots: i.count ?? 4, images: (i.images ?? []).length };
+        }),
+        how: "Create one subfolder per block with these names, put the images inside, then call add_gallery_images with block = the folder name.",
+      };
+    }
+    case "add_gallery_images": {
+      const b = await load();
+      const g = findGallery(b.mood?.items, args?.block);
+      if (!g) throw new Error(`Image block not found: ${args?.block}. Use gallery_folders to see the names.`);
+      const list = (Array.isArray(args?.images) ? args.images : []).slice(0, 8);
+      const urls = [], skipped = [];
+      for (const [k, im] of list.entries()) {
+        try {
+          if (typeof im?.data === "string" && im.data) {
+            if (!ctx.storeImage) throw new Error("upload_not_available");
+            const raw = im.data.startsWith("data:") ? im.data.slice(im.data.indexOf(",") + 1) : im.data;
+            const mime = im.type || (im.data.startsWith("data:") ? im.data.slice(5, im.data.indexOf(";")) : "image/jpeg");
+            urls.push(await ctx.storeImage(raw, mime));
+          } else if (typeof im?.url === "string" && /^https?:\/\//.test(im.url.trim())) {
+            urls.push(im.url.trim());
+          } else throw new Error("no url or data");
+        } catch (e) {
+          skipped.push({ index: k, error: String(e?.message ?? e) });
+        }
+      }
+      const before = args?.replace ? [] : g.images ?? [];
+      const images = [...before, ...urls.filter((u) => !before.includes(u))].slice(0, 12);
+      g.images = images;
+      g.count = Math.max(g.count ?? 4, GALLERY_COUNTS.find((c) => c >= images.length) ?? 12);
+      await save(b);
+      return { block: { id: g.id, title: g.title, slots: g.count, images: images.length }, added: urls.length, skipped, full: images.length >= 12 };
     }
     case "read_moodboard": {
       const b = await load();

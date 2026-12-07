@@ -151,6 +151,8 @@ export function outline(board: Board): { stages: { stage: BoardNode; items: Boar
 export const MOOD_TYPES: MoodType[];
 export const GALLERY_COUNTS: number[];
 export function galleryCols(n: number): number;
+export function blockKey(title: string | undefined): string;
+export function findGallery(items: MoodItem[] | undefined, name: string): MoodItem | null;
 export const SHAPES: ShapeKind[];
 export function cleanMoodItem(raw: unknown): MoodItem;
 export function addMoodItems(board: Board, list: unknown[]): MoodItem[];
