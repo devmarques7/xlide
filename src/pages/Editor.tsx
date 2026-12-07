@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Braces, Shapes, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Braces, Shapes, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -26,6 +26,7 @@ import { AssetsPanel } from "./editor/assets-panel";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
+import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
 import { SlideList } from "./editor/slide-list";
 
 export default function Editor() {
@@ -60,6 +61,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   // ?tab=identidade abre direto na identidade (nova apresentação "com o Claude")
   const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get("tab") === "identidade" ? "identity" : "content"));
   const [shareOpen, setShareOpen] = useState(false);
+  // Aba Aparelhos: o palco mostra o slide no celular / tablet / desktop escolhido
+  const [view, setView] = useState<DeviceView>(DEFAULT_VIEW);
+  const devices = tab === "devices";
   const bulkInput = useRef<HTMLInputElement>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
@@ -124,7 +128,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   const [zoom, setZoom] = useState(100);
   const canvasSlide = slide?.layout === "art" && !!slide.canvas;
   useEffect(() => {
-    if (canvasSlide) return;
+    if (canvasSlide && !devices) return;
     const onKey = (e: KeyboardEvent) => {
       const tg = e.target as HTMLElement;
       if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
@@ -274,7 +278,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
         <main className="order-1 flex flex-col gap-3 p-4 lg:order-2 lg:min-w-0 lg:flex-1 lg:justify-center lg:overflow-y-auto lg:bg-muted/40 lg:p-8">
           {slide ? (
             <>
-              {canvasSlide && slide.canvas ? (
+              {devices ? (
+                <DeviceStage deck={deck} slide={slide} lang={editLang} view={view} />
+              ) : canvasSlide && slide.canvas ? (
                 <CanvasEditor
                   key={slide.id}
                   deck={deck}
@@ -291,7 +297,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
                 </div>
               )}
-              <div className={cn("mx-auto flex w-full items-center gap-2", !canvasSlide && "max-w-5xl")}>
+              <div className={cn("mx-auto flex w-full items-center gap-2", !canvasSlide && !devices && "max-w-5xl")}>
                 <Button variant="ghost" size="icon-sm" onClick={() => go(index - 1)} disabled={index === 0} aria-label={t("present.prev")}>
                   <ChevronLeft />
                 </Button>
@@ -301,11 +307,13 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 <Button variant="ghost" size="icon-sm" onClick={() => go(index + 1)} disabled={index === deck.slides.length - 1} aria-label={t("present.next")}>
                   <ChevronRight />
                 </Button>
+                {devices ? <span className="ml-auto" /> : (
                 <label className="label-xs ml-auto flex items-center gap-2 text-muted-foreground">
                   {t("cv.zoom")}
                   <input type="range" min={40} max={100} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
                   <span className="w-9 tabular-nums">{zoom}%</span>
                 </label>
+                )}
                 <span className="label-xs text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
               </div>
             </>
@@ -335,6 +343,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                     <Fingerprint />
                   </TabsTrigger>
                 )}
+                <TabsTrigger value="devices" aria-label={t("dev.tab")} title={t("dev.tab")}>
+                  <MonitorSmartphone />
+                </TabsTrigger>
                 <TabsTrigger value="assets" aria-label={t("assets.tab")} title={t("assets.tab")}>
                   <Shapes />
                 </TabsTrigger>
@@ -381,6 +392,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               </TabsContent>
               <TabsContent value="identity">
                 <IdentityPanel deck={deck} slide={slide} onChange={update} onSlide={patchSlide} />
+              </TabsContent>
+              <TabsContent value="devices">
+                <DevicesPanel deck={deck} slide={slide} lang={editLang} view={view} onView={setView} />
               </TabsContent>
               <TabsContent value="assets">
                 <AssetsPanel deck={deck} lang={editLang} canvasOpen={canvasSlide} />
