@@ -209,6 +209,9 @@ export function CanvasEditor({
   const layerName = (e: CanvasEl) =>
     e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
   const [layersOpen, setLayersOpen] = useState(true);
+  /** Live slider: preview while dragging, one undo step when released. */
+  const live = (id: string, patch: Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const settle = () => draft && commit(draft);
   const undo = () => {
     const p = past.current.pop();
     if (!p) return;
@@ -502,8 +505,9 @@ export function CanvasEditor({
         )}
       </div>
 
-      {/* stage */}
-      <div className="mx-auto w-full" style={{ maxWidth: `${zoom}%` }}>
+      {/* stage (+ image adjustments beside it when a photo is selected) */}
+      <div className="flex flex-col gap-2 xl:flex-row xl:items-start">
+      <div className="mx-auto w-full min-w-0 flex-1" style={{ maxWidth: `${zoom}%` }}>
         <div
           ref={ref}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
@@ -593,6 +597,83 @@ export function CanvasEditor({
             </div>
           )}
         </div>
+      </div>
+
+        {el?.kind === "image" && (
+          <aside className="w-full shrink-0 space-y-3 border border-border bg-background p-3 text-xs xl:w-64">
+            <div className="flex items-center justify-between">
+              <span className="label-xs">{t("cv.adjust")}</span>
+              <Button variant="ghost" size="sm" onClick={() => patchEl(el.id, { gray: undefined, bri: undefined, con: undefined, sat: undefined, blur: undefined })}>
+                {t("cv.reset")}
+              </Button>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <Button variant={!el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: undefined })}>
+                {t("cv.color")}
+              </Button>
+              <Button variant={el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: true })}>
+                {t("cv.gray")}
+              </Button>
+            </div>
+            {([
+              ["bri", t("cv.brightness"), 0, 2, 1],
+              ["con", t("cv.contrast"), 0, 2, 1],
+              ["sat", t("cv.saturation"), 0, 2, 1],
+              ["blur", t("cv.blur"), 0, 30, 0],
+            ] as const).map(([key, label, min, max, base]) => {
+              const v = (el[key] as number | undefined) ?? base;
+              const pct = key === "blur" ? `${Math.round(v)} px` : `${Math.round(v * 100)}%`;
+              return (
+                <label key={key} className="block">
+                  <span className="flex justify-between">
+                    <span>{label}</span>
+                    <span className="tabular-nums text-muted-foreground">{pct}</span>
+                  </span>
+                  <span className="mt-1 flex items-center gap-1">
+                    <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { [key]: Math.max(min, +(v - (key === "blur" ? 1 : 0.1)).toFixed(2)) })} aria-label={`${label} −`}>
+                      <Minus />
+                    </Button>
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={key === "blur" ? 1 : 0.01}
+                      value={v}
+                      onChange={(e) => live(el.id, { [key]: Number(e.target.value) })}
+                      onPointerUp={settle}
+                      onKeyUp={settle}
+                      onBlur={settle}
+                      className="min-w-0 flex-1"
+                      aria-label={label}
+                    />
+                    <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { [key]: Math.min(max, +(v + (key === "blur" ? 1 : 0.1)).toFixed(2)) })} aria-label={`${label} +`}>
+                      <Plus />
+                    </Button>
+                  </span>
+                </label>
+              );
+            })}
+            <div>
+              <span>{t("cv.framing")}</span>
+              <div className="mt-1 grid grid-cols-3 gap-1">
+                {["0% 0%", "50% 0%", "100% 0%", "0% 50%", "50% 50%", "100% 50%", "0% 100%", "50% 100%", "100% 100%"].map((p) => (
+                  <button key={p} type="button" onClick={() => patchEl(el.id, { pos: p, fit: "cover" })} className={cn("h-7 border border-border", (el.pos ?? "50% 50%") === p && "bg-foreground")} aria-label={p} title={p} />
+                ))}
+              </div>
+              <div className="mt-1 grid grid-cols-2 gap-1">
+                <Button variant={el.fit !== "contain" ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { fit: "cover" })}>
+                  {t("cv.fill")}
+                </Button>
+                <Button variant={el.fit === "contain" ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { fit: "contain" })}>
+                  {t("cv.fitIn")}
+                </Button>
+              </div>
+            </div>
+            <Button variant="outline" size="sm" className="w-full" onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>
+              <ImagePlus /> {t("cv.replace")}
+            </Button>
+          </aside>
+        )}
       </div>
 
       {/* colours (brand kit) */}

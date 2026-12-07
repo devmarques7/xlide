@@ -132,6 +132,18 @@ export function htmlToRich(root: HTMLElement): string {
   return out.replace(/\{(#[0-9A-Fa-f]+)\}([^{]*)\{\/\}\{\1\}/g, "{$1}$2").replace(/\n$/, "");
 }
 
+/** CSS filter for an image frame (B/W, brightness, contrast, saturation, blur). */
+export function imageFilter(el: CanvasEl): string | undefined {
+  const f = [
+    el.gray ? "grayscale(1)" : "",
+    el.bri != null && el.bri !== 1 ? `brightness(${el.bri})` : "",
+    el.con != null && el.con !== 1 ? `contrast(${el.con})` : "",
+    el.sat != null && el.sat !== 1 ? `saturate(${el.sat})` : "",
+    el.blur ? `blur(${el.blur}px)` : "",
+  ].filter(Boolean);
+  return f.length ? f.join(" ") : undefined;
+}
+
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
@@ -141,7 +153,7 @@ export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Lo
         src={el.src}
         alt=""
         draggable={false}
-        style={{ width: "100%", height: "100%", objectFit: el.fit ?? "cover", objectPosition: el.pos ?? "50% 50%", filter: el.gray ? "grayscale(1)" : undefined, display: "block" }}
+        style={{ width: "100%", height: "100%", objectFit: el.fit ?? "cover", objectPosition: el.pos ?? "50% 50%", filter: imageFilter(el), display: "block" }}
       />
     ) : (
       <div className="xs-cv-empty">

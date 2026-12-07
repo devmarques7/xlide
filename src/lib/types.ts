@@ -98,6 +98,11 @@ export interface CanvasEl {
   /** object-position, e.g. "50% 40%". */
   pos?: string;
   gray?: boolean;
+  /** Image adjustments: brightness, contrast, saturation (1 = original) and blur in px. */
+  bri?: number;
+  con?: number;
+  sat?: number;
+  blur?: number;
   /** html block: markup scaled into the box; copy per language as <span lang="pt">…</span>. */
   html?: string;
 }
