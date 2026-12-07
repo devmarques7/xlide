@@ -5,9 +5,9 @@ import { useInstagramProfileData } from "@/lib/instagram";
 import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
-/** Width Instagram lays its profile embed out at; the card scales it down. */
-const EMBED_W = 360;
-const EMBED_H = 620;
+/** Instagram's profile embed at 400 px: header + two rows of posts fit in ~495 px. The card scales it down. */
+const EMBED_W = 400;
+const EMBED_H = 495;
 
 const embedUrl = (user: string) => `https://www.instagram.com/${user}/embed/`;
 const fmt = (n: number | null | undefined) =>
@@ -64,7 +64,7 @@ export function InstagramFeedCard({ user, title, ring, className }: { user: stri
         </button>
       </div>
       {/* The feed, scaled into the card. Clicks pass to the card (drag); ⤢ to browse it. */}
-      <div ref={box} className="relative overflow-hidden bg-white" style={{ height: EMBED_H * scale * 0.8 }} onDoubleClick={() => setOpen(true)}>
+      <div ref={box} className="relative overflow-hidden bg-white" style={{ height: EMBED_H * scale }} onDoubleClick={() => setOpen(true)}>
         {inView && (
           <iframe
             src={embedUrl(user)}
