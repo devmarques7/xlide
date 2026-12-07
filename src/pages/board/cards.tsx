@@ -391,7 +391,7 @@ type Rich = (text: string) => React.ReactNode;
 function AssetCard({ node: n, accent, shell, ring, onPlay, rich }: { node: BoardNode; accent: string; shell: string; ring: string | false; onPlay: (id: string) => void; rich: Rich }) {
   const igUser = parseInstagramProfile(n.url);
   const video = useLinkVideo(igUser ? undefined : n.url);
-  if (igUser) return <InstagramFeedCard user={igUser} title={n.title} ring={ring || undefined} className={shell} />;
+  if (igUser) return <InstagramFeedCard user={igUser} title={rich(n.title)} text={n.text ? rich(n.text) : undefined} ring={ring || undefined} className={shell} />;
   if (video) {
     const wide = isWideVideo(video) || parseVideo(video)?.provider === "file";
     return (

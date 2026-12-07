@@ -17,7 +17,7 @@ const fmt = (n: number | null | undefined) =>
  * A link card for an Instagram profile: the profile's own feed (Instagram's public
  * profile embed), scaled into the card. ⤢ opens it large to scroll and open posts.
  */
-export function InstagramFeedCard({ user, title, ring, className }: { user: string; title?: string; ring?: string; className?: string }) {
+export function InstagramFeedCard({ user, title, text, ring, className }: { user: string; title?: React.ReactNode; text?: React.ReactNode; ring?: string; className?: string }) {
   const { t } = usePrefs();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -79,6 +79,7 @@ export function InstagramFeedCard({ user, title, ring, className }: { user: stri
       </div>
       <div className="px-2.5 py-2">
         {title && <h3 className="break-words text-sm font-medium">{title}</h3>}
+        {text && <p className="mt-1 break-words text-xs text-muted-foreground">{text}</p>}
         {stats && (
           <p className="mt-0.5 text-xs text-muted-foreground">
             {[fmt(stats.followers) && `${fmt(stats.followers)} ${t("ig.followers").toLowerCase()}`, fmt(stats.posts) && `${fmt(stats.posts)} posts`].filter(Boolean).join(" · ")}
