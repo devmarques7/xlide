@@ -207,6 +207,8 @@ export function CanvasEditor({
   const [nat, setNat] = useState<{ src: string; w: number; h: number } | null>(null);
   const cropDrag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const cropBox = useRef<HTMLDivElement | null>(null);
+  /** Corner handle drag while repositioning: scales the photo (crop zoom) around the frame's centre. */
+  const cropZoomDrag = useRef<{ cx: number; cy: number; d0: number; z0: number } | null>(null);
   useEffect(() => {
     const src = cropEl?.src;
     if (!src || nat?.src === src) return;
@@ -987,6 +989,35 @@ export function CanvasEditor({
                       {img({ left: g.left, top: g.top })}
                     </div>
                     <div className="pointer-events-none absolute inset-0" style={{ outline: `${1 / k}px dashed rgba(255,255,255,0.7)` }} />
+                    {/* corner handles: drag out to enlarge the photo, in to shrink it (the focus point stays) */}
+                    {(["nw", "ne", "se", "sw"] as const).map((c) => {
+                      const s = 16 / k;
+                      return (
+                        <div
+                          key={c}
+                          className="absolute rounded-full border bg-white"
+                          title={t("cv.cropZoom")}
+                          style={{ width: s, height: s, borderWidth: 2 / k, borderColor: "#7c3aed", left: (c[1] === "w" ? 0 : g.dw) - s / 2, top: (c[0] === "n" ? 0 : g.dh) - s / 2, cursor: c === "nw" || c === "se" ? "nwse-resize" : "nesw-resize", touchAction: "none" }}
+                          onPointerDown={(ev) => {
+                            ev.stopPropagation();
+                            const p = toPage(ev);
+                            const cx = cropEl.x + cropEl.w / 2;
+                            const cy = cropEl.y + cropEl.h / 2;
+                            cropZoomDrag.current = { cx, cy, d0: Math.max(1, Math.hypot(p.x - cx, p.y - cy)), z0: cropEl.crop ?? 1 };
+                            (ev.currentTarget as Element).setPointerCapture?.(ev.pointerId);
+                          }}
+                          onPointerMove={(ev) => {
+                            const d = cropZoomDrag.current;
+                            if (!d) return;
+                            ev.stopPropagation();
+                            const p = toPage(ev);
+                            zoomCrop((d.z0 * Math.hypot(p.x - d.cx, p.y - d.cy)) / d.d0);
+                          }}
+                          onPointerUp={(ev) => (ev.stopPropagation(), (cropZoomDrag.current = null))}
+                          onPointerCancel={() => (cropZoomDrag.current = null)}
+                        />
+                      );
+                    })}
                   </div>
                 );
               })()}
