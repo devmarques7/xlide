@@ -1,5 +1,5 @@
 import {
-  ArrowDownToLine, ArrowLeft, BookmarkCheck, Pause, PlayCircle, ArrowRight, ArrowRightToLine, Cable, ChevronLeft, Columns3, Shapes, ChevronsDownUp, ChevronsUpDown, Eye, Focus, ListPlus, Minus, Hand, Languages, Loader2, Maximize, MousePointer2, Network, PanelRight, Plus, Radio, Share2, Sparkles, Spline, Workflow,
+  ArrowDownToLine, ArrowLeft, BookmarkCheck, Pause, PlayCircle, ArrowRight, ArrowRightToLine, Cable, ChevronLeft, Columns3, Presentation as DeckIcon, Shapes, ChevronsDownUp, ChevronsUpDown, Eye, Focus, ListPlus, Minus, Hand, Languages, Loader2, Maximize, MousePointer2, Network, PanelRight, Plus, Radio, Share2, Sparkles, Spline, Workflow,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -19,6 +19,7 @@ import { useSync, type SyncMessage } from "@/lib/sync";
 import { LOCALES, type Locale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BoardShareDialog } from "./board/share";
+import { BoardDeckView } from "./board/deck-view";
 import { KIND_ICON, NodeCard, videoPoster } from "./board/cards";
 import { ReelPlayer } from "./board/reel-player";
 import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
@@ -97,10 +98,12 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
   const [view, setView] = useState<View>({ x: 0, y: 0, z: 1 });
   const [tool, setTool] = useState<Tool>("select");
   // ?mode=mood abre direto no moodboard (links da Visão geral)
-  const [mode, setMode] = useState<"map" | "mood" | "kanban">(() => {
+  const [mode, setMode] = useState<"map" | "mood" | "kanban" | "deck">(() => {
     const m = params.get("mode");
-    return m === "mood" || m === "kanban" ? m : "map";
+    return m === "mood" || m === "kanban" || m === "deck" ? m : "map";
   });
+  // Deck view: the deck open on the owner's screen (readers follow it)
+  const [deckFocus, setDeckFocus] = useState<string | null>(null);
   const [moodView, setMoodView] = useState<MoodViewState>({ x: 0, y: 0, z: 1 });
   const moodStage = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -665,13 +668,13 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
     if (el && mode === "map") lastCenter.current = { cx: (el.clientWidth / 2 - view.x) / view.z, cy: (el.clientHeight / 2 - view.y) / view.z, span: el.clientWidth / view.z };
     const me = moodStage.current;
     if (me && mode === "mood") lastCenter.current = { cx: (me.clientWidth / 2 - moodView.x) / moodView.z, cy: (me.clientHeight / 2 - moodView.y) / moodView.z, span: me.clientWidth / moodView.z };
-    sync.send({ t: "board", mode, focus: selected, ...lastCenter.current, player: player !== null ? playerVideos[player]?.id ?? null : null, collapsed, dim: focusMode });
+    sync.send({ t: "board", mode, focus: mode === "deck" ? deckFocus : selected, ...lastCenter.current, player: player !== null ? playerVideos[player]?.id ?? null : null, collapsed, dim: focusMode });
   };
   useEffect(() => {
     if (!owner) return;
     const timer = setTimeout(() => broadcastRef.current(), 200);
     return () => clearTimeout(timer);
-  }, [owner, view, moodView, mode, selected, player, collapsed, focusMode]);
+  }, [owner, view, moodView, mode, selected, player, collapsed, focusMode, deckFocus]);
   useEffect(() => {
     if (!owner) return;
     const timer = setInterval(() => broadcastRef.current(), 4000);
@@ -682,7 +685,8 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
   useEffect(() => {
     if (!following || !live) return;
     setMode(live.mode);
-    setSelected(live.focus);
+    if (live.mode === "deck") setDeckFocus(live.focus);
+    setSelected(live.mode === "deck" ? null : live.focus);
     setCollapsed(live.collapsed ?? []);
     setFocusMode(live.dim ?? true);
     const el = stage.current;
@@ -964,6 +968,8 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
             onUserMove={unfollow}
             mapNodes={original.nodes}
           />
+        ) : mode === "deck" ? (
+          <BoardDeckView boardId={original.id} boardTitle={original.title} owner={owner} lang={lang} liveDeck={deckFocus} onPick={setDeckFocus} />
         ) : (
           <KanbanView board={board} onPlay={play} onSelect={(nid) => { unfollow(); setSelected(nid); setPanel(true); }} />
         )}
@@ -1040,7 +1046,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
         {/* Top-right: view + connect */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5 sm:top-4 sm:right-4">
           <div className="flex border border-border bg-card/90 p-0.5 backdrop-blur">
-            {(["map", "mood", "kanban"] as const).map((m) => (
+            {(["map", "mood", "kanban", "deck"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -1050,8 +1056,8 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
                 }}
                 className={cn("label-xs flex h-8 items-center gap-1.5 px-2.5", mode === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
               >
-                {m === "map" ? <Workflow className="size-3.5" /> : m === "mood" ? <Shapes className="size-3.5" /> : <Columns3 className="size-3.5" />}
-                <span className="hidden md:inline">{m === "map" ? t("board.map") : m === "mood" ? t("board.moodboard") : t("board.kanban")}</span>
+                {m === "map" ? <Workflow className="size-3.5" /> : m === "mood" ? <Shapes className="size-3.5" /> : m === "kanban" ? <Columns3 className="size-3.5" /> : <DeckIcon className="size-3.5" />}
+                <span className="hidden md:inline">{m === "map" ? t("board.map") : m === "mood" ? t("board.moodboard") : m === "kanban" ? t("board.kanban") : t("bdeck.tab")}</span>
               </button>
             ))}
           </div>
@@ -1136,7 +1142,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
         )}
 
         {/* Bottom toolbar */}
-        <div className={cn("absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 border border-border bg-card/95 p-1 shadow-[0_18px_40px_-20px_rgb(0_0_0/0.4)] backdrop-blur pb-safe sm:pb-1", mode === "mood" && "hidden")}>
+        <div className={cn("absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 border border-border bg-card/95 p-1 shadow-[0_18px_40px_-20px_rgb(0_0_0/0.4)] backdrop-blur pb-safe sm:pb-1", (mode === "mood" || mode === "deck") && "hidden")}>
           {mode === "map" &&
             owner &&
             ([
