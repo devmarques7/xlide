@@ -170,6 +170,11 @@ export function cleanMoodItem(raw) {
   if (["left", "center", "right"].includes(raw?.align)) it.align = raw.align;
   if (raw?.upper) it.upper = true;
   if (raw?.search) it.search = true;
+  // Search lists: which searches are already done (the query text, as written).
+  if (Array.isArray(raw?.checked)) {
+    const c = raw.checked.map((q) => str(q, 300)).filter(Boolean).slice(0, 60);
+    if (c.length) it.checked = c;
+  }
   if (type === "gallery") {
     // A block of image slots: title, keywords (text), vision (caption), up to 12 images.
     const imgs = Array.isArray(raw?.images) ? raw.images : [];
@@ -696,6 +701,7 @@ const TOOLS = [
               bg: { type: "string", description: "Background colour hex for a text tile." },
               align: { type: "string", enum: ["left", "center", "right"] },
               upper: { type: "boolean", description: "Uppercase." },
+              checked: { type: "array", items: { type: "string" }, description: "search lists: the searches (query text) already done; shown ticked." },
               search: { type: "boolean", description: "text items: each line after the first becomes a search the person can click (Pinterest, Google Images) or copy. Use for lists of image-search keywords." },
               tracking: { type: "number", description: "Letter spacing in em (e.g. 0.05)." },
               style: { type: "string", enum: ["card", "dot"], description: "color items: dot = round swatch with name + hex underneath." },

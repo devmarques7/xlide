@@ -90,6 +90,8 @@ export interface MoodItem {
   upper?: boolean;
   /** text items: every line after the first is a clickable image search. */
   search?: boolean;
+  /** search lists: the searches already done (query text). */
+  checked?: string[];
   /** gallery items: image URLs in slot order, and how many slots. */
   images?: string[];
   count?: number;

@@ -1117,7 +1117,20 @@ function ItemView({ item: it, source, box: b, accent, editing, readOnly, onEdit,
       const body = editing ? <div className="w-full">{fontRow}{area(source.text ?? "", (v) => onEdit({ text: v }), t("mood.textPlaceholder"), style)}</div> : (
         <p className="w-full break-words whitespace-pre-wrap" style={style}>{it.text || <span className="opacity-30">{t("mood.textPlaceholder")}</span>}</p>
       );
-      if (it.search && !editing) return <SearchList text={it.text ?? ""} style={style} bg={it.bg} />;
+      if (it.search && !editing)
+        return (
+          <SearchList
+            text={it.text ?? ""}
+            style={style}
+            bg={it.bg}
+            checked={it.checked ?? []}
+            readOnly={readOnly}
+            onToggle={(q) => {
+              const cur = source.checked ?? [];
+              onEdit({ checked: cur.includes(q) ? cur.filter((x) => x !== q) : [...cur, q] });
+            }}
+          />
+        );
       if (!it.bg) return body;
       // A colour application: the text on its brand ground, centred like a post.
       return (
@@ -1264,7 +1277,14 @@ function Widths({ value, onPick }: { value: number; onPick: (w: number) => void 
  * A list of image searches: the first line is the heading, every other line is a
  * search. Clicking the line opens it on Pinterest; G opens Google Images; ⧉ copies it.
  */
-function SearchList({ text, style, bg }: { text: string; style: CSSProperties; bg?: string }) {
+function SearchList({ text, style, bg, checked, readOnly, onToggle }: {
+  text: string;
+  style: CSSProperties;
+  bg?: string;
+  checked: string[];
+  readOnly: boolean;
+  onToggle: (q: string) => void;
+}) {
   const { t } = usePrefs();
   const lines = text.split("\n").map((l) => l.trim());
   const head = lines[0] ?? "";
@@ -1281,10 +1301,31 @@ function SearchList({ text, style, bg }: { text: string; style: CSSProperties; b
     navigator.clipboard.writeText(q).then(() => toast(t("mood.searchCopied")), () => toast(q));
   return (
     <div className="flex size-full flex-col overflow-hidden" style={{ background: bg, padding: 20, color: style.color }}>
-      <p className="mb-2 font-semibold" style={{ ...style, fontSize: 13, letterSpacing: "0.04em" }}>{head}</p>
+      <p className="mb-2 flex items-baseline gap-2 font-semibold" style={{ ...style, fontSize: 13, letterSpacing: "0.04em" }}>
+        <span className="min-w-0 flex-1">{head}</span>
+        {terms.length > 0 && (
+          <span className="shrink-0 font-normal tabular-nums" style={{ color: muted }}>
+            {terms.filter((x) => checked.includes(x.q)).length === terms.length ? `✓ ${t("mood.searchAllDone")}` : `${terms.filter((x) => checked.includes(x.q)).length}/${terms.length}`}
+          </span>
+        )}
+      </p>
       <ul className="flex flex-col">
         {terms.map(({ q, use }, i) => (
           <li key={i} className={cn("group/s flex items-center gap-1", hover)}>
+            <button
+              {...stop}
+              type="button"
+              disabled={readOnly}
+              onClick={() => onToggle(q)}
+              className="grid size-6 shrink-0 place-items-center"
+              title={t("mood.searchDone")}
+              aria-label={t("mood.searchDone")}
+              aria-pressed={checked.includes(q)}
+            >
+              <span className="grid size-4 place-items-center border" style={{ borderColor: muted, background: checked.includes(q) ? (dark ? "#f1eee8" : "#1b1c1d") : "transparent" }}>
+                {checked.includes(q) && <Check className="size-3" style={{ color: dark ? "#1b1c1d" : "#f1eee8" }} />}
+              </span>
+            </button>
             <a
               {...stop}
               href={`https://www.pinterest.com/search/pins/?q=${encodeURIComponent(q)}`}
@@ -1294,7 +1335,7 @@ function SearchList({ text, style, bg }: { text: string; style: CSSProperties; b
               style={{ fontSize: style.fontSize, fontFamily: style.fontFamily }}
               title={t("mood.searchPinterest")}
             >
-              {q}
+              <span style={checked.includes(q) ? { textDecoration: "line-through", opacity: 0.5 } : undefined}>{q}</span>
               {use && <span className="block" style={{ color: muted, fontSize: "0.82em" }}>{use}</span>}
             </a>
             <a
@@ -1399,7 +1440,12 @@ function GalleryBlock({ item: it, source, readOnly, editing, onEdit, onDoneEditi
         </div>
       ) : (
         <>
-          <p className="text-[26px] leading-tight font-bold" style={{ fontFamily: "Archivo, sans-serif" }}>{it.title}</p>
+          <p className="flex items-baseline gap-3 text-[26px] leading-tight font-bold" style={{ fontFamily: "Archivo, sans-serif" }}>
+            <span className="min-w-0 flex-1">{it.title}</span>
+            <span className="shrink-0 text-[13px] font-normal tabular-nums" style={{ color: imgs.length >= n ? ink : muted, fontFamily: "Inter, sans-serif" }}>
+              {imgs.length >= n ? `✓ ${t("mood.searchAllDone")}` : `${imgs.length}/${n}`}
+            </span>
+          </p>
           <p className="mt-2 line-clamp-4 text-[15px] leading-snug" style={{ color: muted }}>{it.text}</p>
         </>
       )}
