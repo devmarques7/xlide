@@ -21,6 +21,7 @@ import { cn, uid } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
 import { SlideFrame } from "@/slides/SlideView";
 import { SlideContentForm } from "./editor/fields";
+import { CanvasEditor } from "./editor/canvas-editor";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
@@ -117,6 +118,20 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     const s = deck.slides[Math.max(0, Math.min(deck.slides.length - 1, i))];
     if (s) setSelected(s.id);
   };
+  // Stage size (zoom) and ← → between slides (canvas slides handle their own keys).
+  const [zoom, setZoom] = useState(100);
+  const canvasSlide = slide?.layout === "art" && !!slide.canvas;
+  useEffect(() => {
+    if (canvasSlide) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tg = e.target as HTMLElement;
+      if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      if (e.key === "ArrowRight") go(index + 1);
+      if (e.key === "ArrowLeft") go(index - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const title = tx(deck.title, editLang, deck.defaultLanguage);
 
@@ -257,10 +272,24 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
         <main className="order-1 flex flex-col gap-3 p-4 lg:order-2 lg:min-w-0 lg:flex-1 lg:justify-center lg:overflow-y-auto lg:bg-muted/40 lg:p-8">
           {slide ? (
             <>
-              <div className="mx-auto w-full max-w-5xl">
-                <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
-              </div>
-              <div className="mx-auto flex w-full max-w-5xl items-center gap-2">
+              {canvasSlide && slide.canvas ? (
+                <CanvasEditor
+                  key={slide.id}
+                  deck={deck}
+                  canvas={slide.canvas}
+                  lang={editLang}
+                  fallback={deck.defaultLanguage}
+                  zoom={zoom}
+                  onChange={(canvas) => patchSlide({ canvas })}
+                  onPrev={() => go(index - 1)}
+                  onNext={() => go(index + 1)}
+                />
+              ) : (
+                <div className="mx-auto w-full max-w-5xl" style={{ maxWidth: `min(64rem, ${zoom}%)` }}>
+                  <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
+                </div>
+              )}
+              <div className={cn("mx-auto flex w-full items-center gap-2", !canvasSlide && "max-w-5xl")}>
                 <Button variant="ghost" size="icon-sm" onClick={() => go(index - 1)} disabled={index === 0} aria-label={t("present.prev")}>
                   <ChevronLeft />
                 </Button>
@@ -270,7 +299,12 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 <Button variant="ghost" size="icon-sm" onClick={() => go(index + 1)} disabled={index === deck.slides.length - 1} aria-label={t("present.next")}>
                   <ChevronRight />
                 </Button>
-                <span className="label-xs ml-auto text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
+                <label className="label-xs ml-auto flex items-center gap-2 text-muted-foreground">
+                  {t("cv.zoom")}
+                  <input type="range" min={40} max={100} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
+                  <span className="w-9 tabular-nums">{zoom}%</span>
+                </label>
+                <span className="label-xs text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
               </div>
             </>
           ) : (

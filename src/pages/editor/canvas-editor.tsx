@@ -1,0 +1,471 @@
+import {
+  AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Bold, CaseUpper, Copy, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
+} from "lucide-react";
+import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { uploadImage } from "@/lib/images";
+import { usePrefs } from "@/lib/prefs";
+import { supabase } from "@/lib/supabase";
+import { tx, type CanvasEl, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
+import { cn, uid } from "@/lib/utils";
+import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, textStyle, useCanvasFit } from "@/slides/canvas";
+import { loadFont } from "@/slides/fonts";
+
+type Kit = { id: string; title: string; colors: string[]; fonts: string[] };
+type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl };
+
+const BASE_FONTS = ["Clash Grotesk", "Switzer", "JetBrains Mono", "Instrument Serif", "Inter", "Archivo", "Space Grotesk", "Playfair Display"];
+const BASE_COLORS = ["#111111", "#FFFFFF", "#EEEBE4", "#8E8D89", "#CFCFCB", "#FF4D1F"];
+const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const SNAP = 10;
+
+/** Brand kits saved in XLIDE (Biblioteca → Brand kits): colours and fonts for the pickers. */
+function useKits() {
+  const [kits, setKits] = useState<Kit[]>([]);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase
+      .from("xlide_brands")
+      .select("id,title,doc")
+      .order("updated_at", { ascending: false })
+      .then(({ data }) => {
+        setKits(
+          (data ?? []).map((r: { id: string; title: string; doc: { palette?: { hex: string }[]; fonts?: { heading?: string; body?: string; accent?: string; extra?: string[] } } }) => ({
+            id: r.id,
+            title: r.title,
+            colors: (r.doc?.palette ?? []).map((c) => c.hex).filter(Boolean),
+            fonts: [r.doc?.fonts?.heading, r.doc?.fonts?.body, r.doc?.fonts?.accent, ...(r.doc?.fonts?.extra ?? [])].filter(Boolean) as string[],
+          })),
+        );
+      });
+  }, []);
+  return kits;
+}
+
+const setText = (v: LText | undefined, lang: Locale, text: string): LText => (v == null || typeof v === "string" ? { pt: v ?? "", en: v ?? "", nl: v ?? "", [lang]: text } : { ...v, [lang]: text });
+
+export function CanvasEditor({
+  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom,
+}: {
+  deck: Presentation;
+  canvas: SlideCanvas;
+  lang: Locale;
+  fallback?: Locale;
+  onChange: (c: SlideCanvas) => void;
+  onPrev: () => void;
+  onNext: () => void;
+  zoom: number;
+}) {
+  const { t } = usePrefs();
+  const [ref, fit] = useCanvasFit<HTMLDivElement>();
+  const [sel, setSel] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<SlideCanvas | null>(null);
+  const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
+  const drag = useRef<Drag | null>(null);
+  const past = useRef<SlideCanvas[]>([]);
+  const future = useRef<SlideCanvas[]>([]);
+  const fileIn = useRef<HTMLInputElement>(null);
+  const fileTarget = useRef<string | null>(null);
+  const kits = useKits();
+  const [kitId, setKitId] = useState<string>("");
+  const cur = draft ?? canvas;
+  const el = cur.els.find((e) => e.id === sel) ?? null;
+
+  useEffect(() => canvasFonts(canvas), [canvas]);
+
+  const kit = kits.find((k) => k.id === kitId) ?? null;
+  const colors = useMemo(() => {
+    const id = (deck.identity?.palette ?? []).map((c) => c.hex);
+    return [...new Set([...(kit?.colors ?? []), ...id, ...BASE_COLORS].map((c) => c.toUpperCase()))];
+  }, [kit, deck.identity]);
+  const fonts = useMemo(() => [...new Set([...(kit?.fonts ?? []), deck.identity?.fonts?.heading, deck.identity?.fonts?.body, ...BASE_FONTS].filter(Boolean) as string[])], [kit, deck.identity]);
+  useEffect(() => fonts.forEach((f) => loadFont(f)), [fonts]);
+
+  const commit = (next: SlideCanvas) => {
+    past.current = [...past.current.slice(-60), canvas];
+    future.current = [];
+    setDraft(null);
+    onChange(next);
+  };
+  const patchEl = (id: string, patch: Partial<CanvasEl>) => commit({ ...cur, els: cur.els.map((e) => (e.id === id ? { ...e, ...patch } : e)) });
+  const add = (e: Omit<CanvasEl, "id" | "z">) => {
+    const z = Math.max(1, ...cur.els.map((x) => x.z ?? 1)) + 1;
+    const n = { ...e, id: uid("e_"), z } as CanvasEl;
+    commit({ ...cur, els: [...cur.els, n] });
+    setSel(n.id);
+    return n.id;
+  };
+  const remove = (id: string) => {
+    commit({ ...cur, els: cur.els.filter((e) => e.id !== id) });
+    setSel(null);
+  };
+  const duplicate = (id: string) => {
+    const e = cur.els.find((x) => x.id === id);
+    if (e) add({ ...structuredClone(e), x: e.x + 30, y: e.y + 30 });
+  };
+  const restack = (id: string, top: boolean) => {
+    const zs = cur.els.map((x) => x.z ?? 1);
+    patchEl(id, { z: top ? Math.max(...zs) + 1 : Math.min(...zs) - 1 });
+  };
+  const undo = () => {
+    const p = past.current.pop();
+    if (!p) return;
+    future.current.push(canvas);
+    onChange(p);
+  };
+  const redo = () => {
+    const f = future.current.pop();
+    if (!f) return;
+    past.current.push(canvas);
+    onChange(f);
+  };
+
+  /* pointer: move and resize, in page px (screen px / scale), with snapping to the page centre and edges */
+  const toPage = (e: { clientX: number; clientY: number }) => ({ x: e.clientX / (fit.k || 1), y: e.clientY / (fit.k || 1) });
+  const begin = (e: RPointerEvent, id: string, mode: Drag["mode"]) => {
+    const target = cur.els.find((x) => x.id === id);
+    if (!target || editing === id) return;
+    e.stopPropagation();
+    setSel(id);
+    if (target.lock) return;
+    const p = toPage(e);
+    drag.current = { mode, id, px: p.x, py: p.y, start: { ...target } };
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+  };
+  const moveTo = (e: RPointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const p = toPage(e);
+    const dx = p.x - d.px;
+    const dy = p.y - d.py;
+    const s = d.start;
+    let { x, y, w, h } = s;
+    const g: { x?: number; y?: number } = {};
+    if (d.mode === "move") {
+      x = s.x + dx;
+      y = s.y + dy;
+      const xs = [[x, 0], [x + w / 2, w / 2], [x + w, w]] as const;
+      for (const [edge, off] of xs) for (const target of [0, CANVAS_W / 2, CANVAS_W, 48, CANVAS_W - 48]) if (Math.abs(edge - target) < SNAP) ((x = target - off), (g.x = target));
+      const ys = [[y, 0], [y + h / 2, h / 2], [y + h, h]] as const;
+      for (const [edge, off] of ys) for (const target of [0, CANVAS_H / 2, CANVAS_H, 64]) if (Math.abs(edge - target) < SNAP) ((y = target - off), (g.y = target));
+    } else {
+      const keep = e.shiftKey || s.kind === "image";
+      if (d.mode.includes("e")) w = Math.max(20, s.w + dx);
+      if (d.mode.includes("s")) h = Math.max(20, s.h + dy);
+      if (d.mode.includes("w")) ((w = Math.max(20, s.w - dx)), (x = s.x + s.w - w));
+      if (d.mode.includes("n")) ((h = Math.max(20, s.h - dy)), (y = s.y + s.h - h));
+      if (keep && d.mode.length === 2) {
+        const r = s.w / s.h;
+        if (w / h > r) w = h * r;
+        else h = w / r;
+        if (d.mode.includes("w")) x = s.x + s.w - w;
+        if (d.mode.includes("n")) y = s.y + s.h - h;
+      }
+    }
+    setGuides(g);
+    setDraft({ ...canvas, els: canvas.els.map((el) => (el.id === d.id ? { ...el, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : el)) });
+  };
+  const end = () => {
+    if (drag.current && draft) commit(draft);
+    drag.current = null;
+    setGuides({});
+  };
+
+  /* keyboard: delete, nudge, undo, duplicate; with nothing selected ← → change slide */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tg = e.target as HTMLElement;
+      if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? redo() : undo();
+      if (mod && e.key.toLowerCase() === "d" && sel) return e.preventDefault(), duplicate(sel);
+      if (e.key === "Escape") return setSel(null);
+      if ((e.key === "Delete" || e.key === "Backspace") && sel) return e.preventDefault(), remove(sel);
+      if (e.key.startsWith("Arrow")) {
+        e.preventDefault();
+        if (!sel) return e.key === "ArrowLeft" ? onPrev() : e.key === "ArrowRight" ? onNext() : undefined;
+        const st = e.shiftKey ? 10 : 1;
+        const s = cur.els.find((x) => x.id === sel);
+        if (!s || s.lock) return;
+        patchEl(sel, { x: s.x + (e.key === "ArrowLeft" ? -st : e.key === "ArrowRight" ? st : 0), y: s.y + (e.key === "ArrowUp" ? -st : e.key === "ArrowDown" ? st : 0) });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  /* images: upload into the selected frame, or as a new frame */
+  const putImage = async (file: File, target: string | null, at?: { x: number; y: number }) => {
+    try {
+      const r = await uploadImage(file);
+      if (!r.shared) toast(t("editor.imageLocalOnly"));
+      const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
+      if (tgt) patchEl(tgt.id, { src: r.url });
+      else add({ kind: "image", x: Math.round((at?.x ?? 960) - 300), y: Math.round((at?.y ?? 540) - 200), w: 600, h: 400, src: r.url, fit: "cover" });
+    } catch {
+      toast.error(t("cv.uploadFailed"));
+    }
+  };
+  const onDrop = (e: React.DragEvent) => {
+    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+    if (!f) return;
+    e.preventDefault();
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const p = { x: (e.clientX - box.left - fit.x) / fit.k, y: (e.clientY - box.top - fit.y) / fit.k };
+    const hit = [...cur.els].sort((a, b) => (b.z ?? 1) - (a.z ?? 1)).find((x) => x.kind === "image" && p.x >= x.x && p.x <= x.x + x.w && p.y >= x.y && p.y <= x.y + x.h);
+    putImage(f, hit?.id ?? null, p);
+  };
+
+  const swatches = (pick: (c: string) => void, current?: string, allowNone = false) => (
+    <div className="flex flex-wrap items-center gap-1">
+      {allowNone && (
+        <button type="button" onClick={() => pick("")} className={cn("size-6 border border-border bg-[linear-gradient(45deg,transparent_45%,#e5322d_45%,#e5322d_55%,transparent_55%)]", !current && "outline-2 outline-foreground")} title={t("cv.none")} aria-label={t("cv.none")} />
+      )}
+      {colors.map((c) => (
+        <button key={c} type="button" onClick={() => pick(c)} className={cn("size-6 border border-border", current?.toUpperCase() === c && "outline-2 outline-offset-1 outline-foreground")} style={{ background: c }} title={c} aria-label={c} />
+      ))}
+      <label className="relative grid size-6 cursor-pointer place-items-center border border-dashed border-border text-xs" title={t("cv.custom")}>
+        +
+        <input type="color" className="absolute inset-0 opacity-0" value={current && /^#[0-9a-f]{6}$/i.test(current) ? current : "#111111"} onChange={(e) => pick(e.target.value.toUpperCase())} />
+      </label>
+    </div>
+  );
+
+  const k = fit.k || 0;
+  return (
+    <div className="flex w-full flex-col gap-2">
+      {/* toolbar */}
+      <div className="flex flex-wrap items-center gap-1 border border-border bg-background p-1.5 text-sm">
+        <Button variant="ghost" size="sm" onClick={() => add({ kind: "text", x: 160, y: 440, w: 1000, h: 160, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size: 96, weight: 600, color: "#111111", font: fonts[0] })}>
+          <Type /> {t("cv.text")}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), fileIn.current?.click())}>
+          <ImagePlus /> {t("cv.image")}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 760, y: 340, w: 400, h: 400, bg: colors[0] })}>
+          <Square /> {t("cv.box")}
+        </Button>
+        <span className="mx-1 h-6 w-px bg-border" />
+        <Button variant="ghost" size="icon-sm" onClick={undo} aria-label={t("cv.undo")} title={t("cv.undo")}>
+          <Undo2 />
+        </Button>
+        <Button variant="ghost" size="icon-sm" onClick={redo} aria-label={t("cv.redo")} title={t("cv.redo")}>
+          <Redo2 />
+        </Button>
+        {el && (
+          <>
+            <span className="mx-1 h-6 w-px bg-border" />
+            {el.kind === "text" && (
+              <>
+                <select className="h-8 max-w-40 border border-border bg-background px-1 text-xs" value={el.font ?? ""} onChange={(e) => patchEl(el.id, { font: e.target.value || undefined })} aria-label={t("cv.font")}>
+                  <option value="">{t("cv.font")}</option>
+                  {[...new Set([...(el.font ? [el.font] : []), ...fonts])].map((f) => (
+                    <option key={f} value={f} style={{ fontFamily: f }}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { size: Math.max(8, Math.round((el.size ?? 48) / 1.1)) })} aria-label="−">
+                  <Minus />
+                </Button>
+                <input
+                  className="h-8 w-14 border border-border bg-background text-center text-xs tabular-nums"
+                  value={el.size ?? 48}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (v > 0) patchEl(el.id, { size: v });
+                  }}
+                  aria-label={t("cv.size")}
+                />
+                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { size: Math.round((el.size ?? 48) * 1.1) })} aria-label="+">
+                  <Plus />
+                </Button>
+                <Button variant={(el.weight ?? 500) >= 600 ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { weight: (el.weight ?? 500) >= 600 ? 400 : 600 })} aria-label={t("cv.bold")}>
+                  <Bold />
+                </Button>
+                <Button variant={el.italic ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { italic: !el.italic })} aria-label={t("cv.italic")}>
+                  <Italic />
+                </Button>
+                <Button variant={el.upper ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { upper: !el.upper })} aria-label={t("cv.upper")}>
+                  <CaseUpper />
+                </Button>
+                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { align: el.align === "center" ? "right" : el.align === "right" ? "left" : "center" })} aria-label={t("cv.align")}>
+                  {el.align === "center" ? <AlignCenter /> : el.align === "right" ? <AlignRight /> : <AlignLeft />}
+                </Button>
+                <Button variant={el.stroke ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { stroke: !el.stroke })}>
+                  {t("cv.outline")}
+                </Button>
+              </>
+            )}
+            {el.kind === "image" && (
+              <>
+                <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>
+                  <ImagePlus /> {t("cv.replace")}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => patchEl(el.id, { fit: el.fit === "contain" ? "cover" : "contain" })}>
+                  {el.fit === "contain" ? t("cv.fill") : t("cv.fitIn")}
+                </Button>
+                <Button variant={el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: !el.gray })}>
+                  {t("cv.gray")}
+                </Button>
+              </>
+            )}
+            <span className="ml-auto" />
+            <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, true)} aria-label={t("cv.front")} title={t("cv.front")}>
+              <ArrowUpToLine />
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, false)} aria-label={t("cv.back")} title={t("cv.back")}>
+              <ArrowDownToLine />
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => duplicate(el.id)} aria-label={t("cv.duplicate")} title={t("cv.duplicate")}>
+              <Copy />
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { lock: !el.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
+              {el.lock ? <Lock /> : <LockOpen />}
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => remove(el.id)} aria-label={t("cv.delete")} title={t("cv.delete")}>
+              <Trash2 />
+            </Button>
+          </>
+        )}
+      </div>
+
+      {/* stage */}
+      <div className="mx-auto w-full" style={{ maxWidth: `${zoom}%` }}>
+        <div
+          ref={ref}
+          className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
+          style={{ aspectRatio: "16 / 9" }}
+          onPointerDown={() => (setSel(null), setEditing(null))}
+          onPointerMove={moveTo}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={onDrop}
+        >
+          {k > 0 && (
+            <div className="xs-cv" data-l={lang} style={{ background: cur.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
+              {[...cur.els]
+                .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
+                .map((e) => (
+                  <div
+                    key={e.id}
+                    style={{ ...boxStyle(e), cursor: e.lock ? "default" : editing === e.id ? "text" : "move" }}
+                    onPointerDown={(ev) => begin(ev, e.id, "move")}
+                    onDoubleClick={(ev) => {
+                      ev.stopPropagation();
+                      if (e.kind === "text") setEditing(e.id);
+                      if (e.kind === "image") ((fileTarget.current = e.id), fileIn.current?.click());
+                    }}
+                  >
+                    <ElBody
+                      el={e}
+                      lang={lang}
+                      fallback={fallback}
+                      editing={
+                        editing === e.id ? (
+                          <div
+                            contentEditable
+                            suppressContentEditableWarning
+                            ref={(n) => {
+                              if (n && document.activeElement !== n) {
+                                n.focus();
+                                const r = document.createRange();
+                                r.selectNodeContents(n);
+                                getSelection()?.removeAllRanges();
+                                getSelection()?.addRange(r);
+                              }
+                            }}
+                            onPointerDown={(ev) => ev.stopPropagation()}
+                            onBlur={(ev) => {
+                              const v = ev.currentTarget.innerText.replace(/\n$/, "");
+                              setEditing(null);
+                              if (v !== tx(e.text, lang, fallback)) patchEl(e.id, { text: setText(e.text, lang, v) });
+                            }}
+                            onKeyDown={(ev) => {
+                              if (ev.key === "Escape") (ev.currentTarget as HTMLElement).blur();
+                            }}
+                            style={{ ...textStyle(e), outline: "none", minHeight: "1em", cursor: "text" }}
+                          >
+                            {tx(e.text, lang, fallback)}
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                ))}
+              {/* selection box with handles (sizes counter-scaled so they stay the same on screen) */}
+              {el && editing !== el.id && (
+                <div className="pointer-events-none absolute" style={{ left: el.x, top: el.y, width: el.w, height: el.h, zIndex: 100000, outline: `${2 / k}px solid #7c3aed` }}>
+                  {!el.lock &&
+                    HANDLES.map((h) => {
+                      const s = 14 / k;
+                      const left = h.includes("w") ? -s / 2 : h.includes("e") ? el.w - s / 2 : el.w / 2 - s / 2;
+                      const top = h.includes("n") ? -s / 2 : h.includes("s") ? el.h - s / 2 : el.h / 2 - s / 2;
+                      return (
+                        <span
+                          key={h}
+                          onPointerDown={(ev) => begin(ev, el.id, h)}
+                          className="pointer-events-auto absolute bg-white"
+                          style={{ left, top, width: s, height: s, border: `${2 / k}px solid #7c3aed`, cursor: `${h}-resize` }}
+                        />
+                      );
+                    })}
+                </div>
+              )}
+              {guides.x != null && <div className="pointer-events-none absolute top-0 bottom-0" style={{ left: guides.x, width: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
+              {guides.y != null && <div className="pointer-events-none absolute right-0 left-0" style={{ top: guides.y, height: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* colours (brand kit) */}
+      <div className="grid gap-2 border border-border bg-background p-2 text-xs sm:grid-cols-[auto_1fr] sm:items-center">
+        <select className="h-8 border border-border bg-background px-1" value={kitId} onChange={(e) => setKitId(e.target.value)} aria-label={t("cv.kit")}>
+          <option value="">{t("cv.kitDeck")}</option>
+          {kits.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.title}
+            </option>
+          ))}
+        </select>
+        <div className="flex flex-wrap items-center gap-3">
+          {!el && (
+            <span className="flex items-center gap-2">
+              <span className="label-xs text-muted-foreground">{t("cv.pageBg")}</span>
+              {swatches((c) => commit({ ...cur, bg: c || "#111111" }), cur.bg)}
+            </span>
+          )}
+          {el && el.kind !== "image" && el.kind !== "html" && (
+            <span className="flex items-center gap-2">
+              <span className="label-xs text-muted-foreground">{el.kind === "box" ? t("cv.fillColor") : t("cv.textColor")}</span>
+              {swatches((c) => patchEl(el.id, el.kind === "box" ? { bg: c || undefined } : { color: c || undefined }), el.kind === "box" ? el.bg : el.color)}
+            </span>
+          )}
+          {el && el.kind !== "box" && (
+            <span className="flex items-center gap-2">
+              <span className="label-xs text-muted-foreground">{t("cv.bgColor")}</span>
+              {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
+            </span>
+          )}
+        </div>
+      </div>
+      <p className="label-xs text-muted-foreground">{t("cv.hint")}</p>
+
+      <input
+        ref={fileIn}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) putImage(f, fileTarget.current);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}

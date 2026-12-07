@@ -60,8 +60,58 @@ export interface SlideItem {
   image?: string;
 }
 
+/** One element of a free canvas slide (layout "art"), in px on a 1920×1080 page. */
+export interface CanvasEl {
+  id: string;
+  /** text = editable copy · image = photo frame · box = colour block · html = drawn block (logo, grid, mockup). */
+  kind: "text" | "image" | "box" | "html";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Stacking order (higher on top). */
+  z?: number;
+  rot?: number;
+  opacity?: number;
+  lock?: boolean;
+  /** Text (per language). */
+  text?: LText;
+  font?: string;
+  size?: number;
+  weight?: number;
+  italic?: boolean;
+  upper?: boolean;
+  /** Letter spacing in em. */
+  tracking?: number;
+  /** Line height (multiplier). */
+  lh?: number;
+  align?: "left" | "center" | "right";
+  /** Outlined text. */
+  stroke?: boolean;
+  color?: string;
+  /** Fill (box) or background (text, image frame). */
+  bg?: string;
+  radius?: number;
+  /** Image frame. */
+  src?: string;
+  fit?: "cover" | "contain";
+  /** object-position, e.g. "50% 40%". */
+  pos?: string;
+  gray?: boolean;
+  /** html block: markup scaled into the box; copy per language as <span lang="pt">…</span>. */
+  html?: string;
+}
+
+/** Free canvas (layout "art"): background colour + elements. */
+export interface SlideCanvas {
+  bg?: string;
+  els: CanvasEl[];
+}
+
 export interface Slide {
   id: string;
+  /** Layout "art": free canvas edited like Canva. */
+  canvas?: SlideCanvas;
   layout: Layout;
   /** Pedido aberto para a IA (MCP) sobre este slide. */
   ai?: AiRequest;

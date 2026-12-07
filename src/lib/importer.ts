@@ -206,6 +206,7 @@ export function blankSlide(layout: Layout): Slide {
     base.images = ["", "", "", ""];
   }
   if (layout === "reel") base.images = ["", "", ""];
+  if (layout === "art") base.canvas = { bg: "#EEEBE4", els: [{ id: uid("e_"), kind: "text", x: 120, y: 420, w: 1400, h: 200, text: "", size: 140, weight: 600, upper: true, color: "#111111" }] };
   if (layout === "moodboard") base.images = Array(9).fill("");
   if (layout === "lyrics") Object.assign(base, { tone: "dark", bg: "wash:ember", font: "grotesk" });
   if (["services", "gallery", "split", "contact"].includes(layout))

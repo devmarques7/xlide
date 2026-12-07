@@ -10,6 +10,7 @@ import { BrandAbout, BrandCover, BrandFeature, BrandGlyphs, BrandHierarchy, Bran
 import { PitchCover, PitchFeature, PitchNumbers, PitchSplit, PitchStatement, PitchTeam, PitchToc } from "./pitch";
 import { FillImage, FillText } from "./fill";
 import { Lyrics } from "./lyrics";
+import { CanvasStage } from "./canvas";
 import { Rich } from "./rich";
 import { SlideImage } from "./slide-image";
 import "./slides.css";
@@ -506,7 +507,12 @@ function artDoc(html: string, lang: string) {
   const hide = ["pt", "en", "nl"].map((l) => `[data-l="${l}"] [lang]:not([lang="${l}"]):not(html)`).join(",");
   return `<!doctype html><html data-l="${lang}" lang="${lang}"><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}html,body{width:${ART_W}px;height:${ART_H}px;overflow:hidden}${hide}{display:none!important}</style></head><body>${html}</body></html>`;
 }
-function Art({ s, T, lang }: LayoutProps) {
+function Art(props: LayoutProps) {
+  const { s, lang } = props;
+  if (s.canvas) return <CanvasStage canvas={s.canvas} lang={lang ?? "pt"} />;
+  return <ArtHtml {...props} />;
+}
+function ArtHtml({ s, T, lang }: LayoutProps) {
   const box = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ k: 0, x: 0, y: 0 });
   const html = T(s.body);

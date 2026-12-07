@@ -77,10 +77,29 @@ function findSlide(d, ref) {
   if (i < 0 || i >= d.slides.length) throw new Error(`Slide não encontrado: ${ref} (use o id ou a posição 1..${d.slides.length}).`);
   return i;
 }
+/* canvas livre (layout art): fundo + elementos em px numa página 1920×1080 */
+const EL_KINDS = ["text", "image", "box", "html"];
+const NUM = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
+function cleanCanvas(c) {
+  const els = (c.els || []).filter((e) => e && EL_KINDS.includes(e.kind)).slice(0, 120).map((e, i) => {
+    const o = { id: String(e.id || rid("e_")), kind: e.kind, x: NUM(e.x, 0), y: NUM(e.y, 0), w: Math.max(1, NUM(e.w, 400)), h: Math.max(1, NUM(e.h, 200)) };
+    for (const k of ["z", "rot", "opacity", "size", "weight", "tracking", "lh", "radius"]) if (typeof e[k] === "number") o[k] = e[k];
+    for (const k of ["italic", "upper", "stroke", "gray", "lock"]) if (typeof e[k] === "boolean") o[k] = e[k];
+    for (const k of ["font", "color", "bg", "src", "pos"]) if (typeof e[k] === "string" && e[k]) o[k] = e[k].slice(0, k === "src" ? 3000000 : 200);
+    if (["left", "center", "right"].includes(e.align)) o.align = e.align;
+    if (["cover", "contain"].includes(e.fit)) o.fit = e.fit;
+    if (e.text != null) o.text = typeof e.text === "string" ? e.text : Object.fromEntries(Object.entries(e.text).filter(([l, v]) => LANGS.includes(l) && typeof v === "string"));
+    if (typeof e.html === "string") o.html = e.html.replace(/<script[\s\S]*?<\/script>/gi, "").slice(0, 60000);
+    if (o.z == null) o.z = i + 1;
+    return o;
+  });
+  return { ...(typeof c.bg === "string" ? { bg: c.bg } : {}), els };
+}
 function cleanSlide(raw, lang) {
   const s = { id: raw.id || rid("s_"), layout: LAYOUTS.includes(raw.layout) ? raw.layout : "statement" };
   for (const f of TEXT_FIELDS) if (raw[f] != null) s[f] = toLText(raw[f], lang);
   for (const k of ["image", "tone", "variant", "inverse", "items", "images", "bg", "font", "section", "repeat", "at", "fx"]) if (raw[k] != null) s[k] = raw[k];
+  if (raw.canvas && Array.isArray(raw.canvas.els)) s.canvas = cleanCanvas(raw.canvas);
   const fx = fxOf(raw, s.fx); if (fx) s.fx = fx;
   if (raw.notes != null) s.notes = toLText(raw.notes, lang);
   return s;
@@ -88,7 +107,7 @@ function cleanSlide(raw, lang) {
 const deckSummary = (d) => ({ id: d.id, title: txt(d.title, d.defaultLanguage), languages: d.languages, slides: d.slides.length, updatedAt: d.updatedAt, ...(d.folder ? { folder: d.folder } : {}), ...(d.key ? { key: d.key } : {}), ...(d.notes ? { notes: d.notes } : {}) });
 /* pasta de músicas (Biblioteca → Músicas): nome livre, ex. "Cafofo" */
 const folderName = (v) => String(v || "").trim().replace(/\s+/g, " ").slice(0, 40);
-const slideOutline = (d, l) => d.slides.map((s, i) => ({ n: i + 1, id: s.id, layout: s.layout, ...Object.fromEntries(TEXT_FIELDS.filter((f) => s[f] != null).map((f) => [f, txt(s[f], l)])), ...(s.image ? { image: s.image } : {}), ...(s.ai ? { ai_request: s.ai } : {}) }));
+const slideOutline = (d, l) => d.slides.map((s, i) => ({ n: i + 1, id: s.id, layout: s.layout, ...Object.fromEntries(TEXT_FIELDS.filter((f) => s[f] != null).map((f) => [f, txt(s[f], l)])), ...(s.image ? { image: s.image } : {}), ...(s.canvas ? { canvas: `${s.canvas.els.length} elementos` } : {}), ...(s.ai ? { ai_request: s.ai } : {}) }));
 
 /* ── identidade do deck (cores, tipografia, referências, tom) e pedidos para a IA ── */
 const ROLES = ["primary", "background", "text", "accent", "support"];
@@ -164,7 +183,7 @@ function trackOf(t, vol) {
 const progSummary = (p) => ({ id: p.id, title: p.title, date: p.service_date, starts: p.starts_at, status: p.status, live: p.is_live, items: (p.doc.items || []).length, minutes: Math.round((p.doc.items || []).reduce((a, b) => a + (b.planned || 0), 0) / 60) });
 
 const S = (props, required = []) => ({ type: "object", properties: props, required });
-const slideProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo: wash:<ember|amber|crimson|dusk|ocean|midnight|teal|mist|gold>, loop:<id YouTube>, plain:<papel|tinta|grade|coluna|sabado|brasa>, ou URL de imagem/vídeo (inclusive fundos importados do Pinterest: list_backgrounds / import_background)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] }, section: { type: "string", enum: ["intro", "verse", "prechorus", "chorus", "bridge", "tag", "instrumental", "outro"] }, repeat: { type: "number" }, at: { type: "number", description: "Segundo da música em que o slide entra" }, notes: { type: "string", description: "Notas do apresentador" }, layout: { type: "string", enum: LAYOUTS }, eyebrow: { type: "string" }, title: { type: "string" }, subtitle: { type: "string" }, body: { type: "string", description: "Texto. No layout art: o HTML/CSS do slide inteiro (tela de 1920×1080; pode trazer <link> de fontes e <style>; sem scripts). Textos por língua no mesmo HTML: <span lang=\"pt\">…</span><span lang=\"en\">…</span><span lang=\"nl\">…</span>, só a língua escolhida aparece. Mande body igual para todas as línguas." }, cta: { type: "string" }, image: { type: "string", description: "URL https real de imagem" } };
+const slideProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo: wash:<ember|amber|crimson|dusk|ocean|midnight|teal|mist|gold>, loop:<id YouTube>, plain:<papel|tinta|grade|coluna|sabado|brasa>, ou URL de imagem/vídeo (inclusive fundos importados do Pinterest: list_backgrounds / import_background)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] }, section: { type: "string", enum: ["intro", "verse", "prechorus", "chorus", "bridge", "tag", "instrumental", "outro"] }, repeat: { type: "number" }, at: { type: "number", description: "Segundo da música em que o slide entra" }, notes: { type: "string", description: "Notas do apresentador" }, layout: { type: "string", enum: LAYOUTS }, eyebrow: { type: "string" }, title: { type: "string" }, subtitle: { type: "string" }, body: { type: "string", description: "Texto. No layout art: o HTML/CSS do slide inteiro (tela de 1920×1080; pode trazer <link> de fontes e <style>; sem scripts). Textos por língua no mesmo HTML: <span lang=\"pt\">…</span><span lang=\"en\">…</span><span lang=\"nl\">…</span>, só a língua escolhida aparece. Mande body igual para todas as línguas." }, cta: { type: "string" }, image: { type: "string", description: "URL https real de imagem" }, canvas: { type: "object", description: "Layout art editável como no Canva: { bg: \"#hex\", els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), z, text: { pt, en, nl } ou string, font, size, weight, italic, upper, tracking (em), lh, align, stroke (contorno), color, bg, radius, src (imagem), fit cover|contain, pos, gray, html (bloco desenhado: logo, grid; textos por língua com <span lang>), lock }] }. Cada elemento se move, redimensiona e troca cor/fonte no editor." } };
 const itemProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo do item na tela: wash:/plain:/loop:<id YouTube>, ou link de imagem/vídeo (inclusive os importados: list_backgrounds / import_background, ex. pins do Pinterest)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono ou qualquer família (search_fonts / fontes do brand kit)" }, eyebrow: { type: "string", description: "Rótulo pequeno acima do título" }, ink: { type: "string", description: "Cor do texto (#hex)" }, type: { type: "string", enum: ITEM_TYPES }, title: { type: "string" }, minutes: { type: "number" }, text: { type: "string" }, owner: { type: "string" }, area: { type: "string", enum: ["music", "sound", "comms", "pulpit"] }, deck_id: { type: "string" }, song_id: { type: "string" }, media: { type: "string", description: "Link do YouTube, Vimeo, Spotify ou arquivo, para itens media (o vídeo toca no projetor)" }, mute: { type: "boolean", description: "Só para vídeo (item media): true = toca SEM o áudio original do vídeo; o som da tela vem de `track` (a trilha que a pessoa escolheu). false volta o áudio do vídeo." }, advance: { type: "string", enum: ["auto", "manual"] }, public: { type: "boolean" }, track: { type: "string", description: "Trilha de fundo desta tela (toca no computador do console → mesa de som): off, mix1, mix2, ou link/id do YouTube de uma faixa. Com mute: true, é ela que toca por cima do vídeo sem som." }, track_volume: { type: "number" }, layout: { type: "string", description: "Layout da tela: centro, contagem, esquerda, rodape, ou os do Cafofo: cf-welcome (boas-vindas pôster Sun + contagem), cf-count (boas-vindas com contagem sobre vídeo), cf-cover (capa com a marca), cf-poster (pôster Archivo caixa-alta), cf-quote (frase [ ] em Lexend), cf-info (título + texto). ==palavra== destaca." }, slides: { type: "array", description: "Vários slides no mesmo item (ex. 'O que é o Cafofo'): [{ eyebrow, title, text, bg, ink }]. O primeiro substitui os textos do item na tela (o título do item fica limpo na lista).", items: { type: "object" } }, per: { type: "object", description: "Layout por slide: { \"1\": \"cf-poster\", \"2\": \"cf-quote\" } (índice a partir de 0)" }, frame: { type: "object", description: "Moldura da marca: { foot: \"linha 1\\nlinha 2\", pageLabel: \"Page\", mark: true, dots: true } — rodapé, a marca e o círculo das quatro cores" }, vloop: { type: "boolean", description: "Vídeo de fundo: false = toca uma vez e para no último quadro (ex. intro do Cafofo)" }, poster: { type: "string", description: "Imagem mostrada antes de o vídeo de fundo tocar (e se o navegador não deixar tocar)" } };
 
 export const LIVE_TOOLS = [
@@ -341,6 +360,7 @@ export async function callLiveTool(name, a = {}, origin = "") {
       if (a.layout && LAYOUTS.includes(a.layout)) s.layout = a.layout;
       if (a.image != null) a.image ? (s.image = a.image) : delete s.image;
       for (const f of TEXT_FIELDS) if (a[f] != null) s[f] = setText(s[f], lang, a[f]);
+      if (a.canvas && Array.isArray(a.canvas.els)) s.canvas = cleanCanvas(a.canvas);
       for (const f of STYLE_FIELDS) if (a[f] != null) s[f] = f === "notes" ? setText(s[f], lang, a[f]) : a[f] === "" ? undefined : a[f];
       { const fx = fxOf(a, s.fx); if (fx) s.fx = fx; }
       if (!d.languages.includes(lang)) d.languages.push(lang);

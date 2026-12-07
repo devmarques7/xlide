@@ -670,3 +670,33 @@
   pointer-events: none;
   background: transparent;
 }
+
+/* Free canvas pages (layout "art" with elements) */
+.xs-cv {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  color: #111;
+}
+.xs-cv[data-l="pt"] [lang]:not([lang="pt"]),
+.xs-cv[data-l="en"] [lang]:not([lang="en"]),
+.xs-cv[data-l="nl"] [lang]:not([lang="nl"]) {
+  display: none !important;
+}
+.xs-cv-html {
+  position: absolute;
+  inset: 0;
+}
+.xs-cv-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: repeating-linear-gradient(45deg, rgba(128, 128, 128, 0.14) 0 14px, rgba(128, 128, 128, 0.06) 14px 28px);
+  color: rgba(128, 128, 128, 0.8);
+  font-size: 64px;
+}
