@@ -128,7 +128,8 @@ export function htmlToRich(root: HTMLElement): string {
     if (n.tagName === "BR") return void (out += "\n");
     const block = n !== root && (n.tagName === "DIV" || n.tagName === "P");
     if (block && out && !out.endsWith("\n")) out += "\n";
-    const c = n.style?.color || n.getAttribute("color") || "";
+    // the editor box itself carries the element colour: only inner runs are partial colours
+    const c = n === root ? "" : n.style?.color || n.getAttribute("color") || "";
     const next = c ? rgbHex(c) : color;
     n.childNodes.forEach((ch) => walk(ch, next));
   };

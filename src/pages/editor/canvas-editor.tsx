@@ -1,7 +1,7 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
-import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -108,6 +108,35 @@ function useKits() {
   return kits;
 }
 
+/** 0 (black) … 1 (white) for a #rrggbb colour; anything else counts as dark. */
+const luma = (hex: string) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+};
+const SW = /stroke-width(=["']|:\s*)([\d.]+)/g;
+const BW = /(border(?:-(?:top|right|bottom|left))?(?:-width)?:\s*)([\d.]+)px/g;
+/** A line: a thin block (rule) or a drawing made of strokes/borders (SVG lines, arrows, dividers). */
+const isLine = (e: CanvasEl) =>
+  (e.kind === "box" && Math.min(e.w, e.h) <= 24) || (e.kind === "html" && /<(line|path|polyline)\b|stroke-width|border(-\w+)?:\s*[\d.]+px/i.test(e.html ?? ""));
+/** Current thickness: the thin side of a block, or the first stroke/border width of a drawing. */
+const lineW = (e: CanvasEl) => {
+  if (e.kind === "box") return Math.round(Math.min(e.w, e.h));
+  const h = e.html ?? "";
+  const s = [...h.matchAll(SW)][0] ?? [...h.matchAll(BW)][0];
+  return s ? Number(s[2]) : 1;
+};
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** Sets the thickness: a block keeps its centre line; a drawing scales every stroke/border by the same ratio. */
+const withLineW = (e: CanvasEl, v: number): Partial<CanvasEl> => {
+  if (e.kind === "box") return e.w >= e.h ? { h: v, y: Math.round(e.y + (e.h - v) / 2) } : { w: v, x: Math.round(e.x + (e.w - v) / 2) };
+  const h = e.html ?? "";
+  if (!/stroke-width/i.test(h) && !/border(?:-\w+)?:\s*[\d.]+px/i.test(h)) return { html: h.replace(/<svg\b/i, `<svg stroke-width="${v}"`) };
+  const k = v / (lineW(e) || 1);
+  return { html: h.replace(SW, (_, sep, n) => `stroke-width${sep}${r2(Number(n) * k)}`).replace(BW, (_, pre, n) => `${pre}${r2(Number(n) * k)}px`) };
+};
+
 const setText = (v: LText | undefined, lang: Locale, text: string): LText => (v == null || typeof v === "string" ? { pt: v ?? "", en: v ?? "", nl: v ?? "", [lang]: text } : { ...v, [lang]: text });
 
 export function CanvasEditor({
@@ -135,6 +164,13 @@ export function CanvasEditor({
   // selection box (screen px) while dragging on an empty spot, or with ⌘/Shift over items
   const [band, setBand] = useState<{ l: number; t: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  // the page background itself is selected (one click on an empty spot of the slide)
+  const [pageSel, setPageSel] = useState(false);
+  // text just made with a double-click: left empty or untouched, it goes away on blur
+  const fresh = useRef<string | null>(null);
+  useEffect(() => {
+    if (selIds.length) setPageSel(false);
+  }, [selIds]);
   const [draft, setDraft] = useState<SlideCanvas | null>(null);
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   const drag = useRef<Drag | null>(null);
@@ -358,7 +394,31 @@ export function CanvasEditor({
     commit({ ...cur, els: cur.els.map((x) => (x.id === order[i].id ? { ...x, z: a } : x.id === order[j].id ? { ...x, z: b } : x)) });
   };
   const layerName = (e: CanvasEl) =>
-    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+  /** Leaves text editing and saves what was typed first (removing the editor alone would lose it: no blur fires). */
+  const stopEditing = () => {
+    const n = editable.current;
+    if (editing && n && n.isConnected && (document.activeElement === n || n.contains(document.activeElement))) n.blur();
+    else if (editing) setEditing(null);
+  };
+  /** Double-click on the background (or on a block): a new text right there, already being typed. */
+  const addTextAt = (ev: { clientX: number; clientY: number }, under?: CanvasEl) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || !fit.k) return;
+    const px = (ev.clientX - r.left - fit.x) / fit.k;
+    const py = (ev.clientY - r.top - fit.y) / fit.k;
+    const size = 64;
+    const h = Math.round(size * 1.3);
+    const x = Math.round(Math.min(Math.max(0, px), CANVAS_W - 200));
+    const w = Math.min(900, CANVAS_W - x);
+    const y = Math.round(Math.min(Math.max(0, py - h / 2), CANVAS_H - h));
+    const ink = luma(under?.bg ?? cur.bg ?? "#111111") > 0.55 ? "#111111" : "#FFFFFF";
+    const role: FontRole | undefined = kf.body ? "body" : kf.heading ? "heading" : undefined;
+    const id = add({ kind: "text", x, y, w, h, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size, weight: 500, color: ink, ...(role ? { fontRole: role, font: kf[role] } : { font: fonts[0] }) });
+    fresh.current = id;
+    setPageSel(false);
+    setEditing(id);
+  };
   const [dockOpen, setDockOpenRaw] = useState(() => localStorage.getItem("xlide.dock.open") !== "0");
   const setDockOpen = (v: boolean) => (setDockOpenRaw(v), localStorage.setItem("xlide.dock.open", v ? "1" : "0"));
   /** Same type settings on every text of this slide (font, weight, size, leading, tracking, colour, case, style). */
@@ -396,7 +456,7 @@ export function CanvasEditor({
   };
   /** Selection box: from a screen point, selects everything it touches (added to the selection with ⌘/Shift).
    *  A plain click (no drag) clears the selection, or toggles `toggle` (Shift/⌘-click on an item). */
-  const startBand = (e: { clientX: number; clientY: number }, additive: boolean, toggle?: string) => {
+  const startBand = (e: { clientX: number; clientY: number }, additive: boolean, toggle?: string, onPage = false) => {
     const r = ref.current?.getBoundingClientRect();
     if (!r || !fit.k) return;
     const base = additive ? selIds : [];
@@ -428,7 +488,10 @@ export function CanvasEditor({
       if (toggle) {
         const g = withGroup(toggle, els);
         setSelIds((s) => (g.every((id) => s.includes(id)) ? s.filter((id) => !g.includes(id)) : [...new Set([...s, ...g])]));
-      } else if (!additive) setSelIds([]);
+      } else if (!additive) {
+        setSelIds([]);
+        setPageSel(onPage);
+      }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -438,7 +501,7 @@ export function CanvasEditor({
     const target = cur.els.find((x) => x.id === id);
     if (!target || editing === id || e.button !== 0) return;
     e.stopPropagation();
-    if (editing) setEditing(null);
+    stopEditing();
     // ⌘ or Shift + drag over items: selection box; ⌘/Shift-click toggles the item
     if (mode === "move" && (e.shiftKey || e.metaKey || e.ctrlKey)) return startBand(e, true, id);
     // Alt + click: select the next layer below, even if it is covered
@@ -490,10 +553,13 @@ export function CanvasEditor({
       return;
     } else {
       const keep = e.shiftKey || s.kind === "image";
-      if (d.mode.includes("e")) w = Math.max(20, s.w + dx);
-      if (d.mode.includes("s")) h = Math.max(20, s.h + dy);
-      if (d.mode.includes("w")) ((w = Math.max(20, s.w - dx)), (x = s.x + s.w - w));
-      if (d.mode.includes("n")) ((h = Math.max(20, s.h - dy)), (y = s.y + s.h - h));
+      // thin lines keep their thickness (a 2 px rule must not jump to 20 px when resized)
+      const mw = Math.max(1, Math.min(20, s.w));
+      const mh = Math.max(1, Math.min(20, s.h));
+      if (d.mode.includes("e")) w = Math.max(mw, s.w + dx);
+      if (d.mode.includes("s")) h = Math.max(mh, s.h + dy);
+      if (d.mode.includes("w")) ((w = Math.max(mw, s.w - dx)), (x = s.x + s.w - w));
+      if (d.mode.includes("n")) ((h = Math.max(mh, s.h - dy)), (y = s.y + s.h - h));
       if (keep && d.mode.length === 2) {
         const r = s.w / s.h;
         if (w / h > r) w = h * r;
@@ -533,7 +599,7 @@ export function CanvasEditor({
         // image files on the system clipboard are handled by the paste event below
         return void (pasteKey.current = Date.now());
       }
-      if (e.key === "Escape") return setSelIds([]);
+      if (e.key === "Escape") return setSelIds([]), setPageSel(false);
       if ((e.key === "Delete" || e.key === "Backspace") && any) return e.preventDefault(), remove();
       if (e.key.startsWith("Arrow")) {
         e.preventDefault();
@@ -554,8 +620,8 @@ export function CanvasEditor({
     const tg = e.target as HTMLElement;
     if (e.button !== 0 || ref.current?.contains(tg) || tg.closest("button,input,select,textarea,a,label,[contenteditable]")) return;
     if (cropping) doneCrop();
-    setEditing(null);
-    startBand(e, e.shiftKey || e.metaKey || e.ctrlKey);
+    stopEditing();
+    startBand(e, e.shiftKey || e.metaKey || e.ctrlKey, undefined, false);
   };
   useEffect(() => {
     if (!area) return;
@@ -704,8 +770,14 @@ export function CanvasEditor({
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             if (cropping) doneCrop();
-            setEditing(null);
-            startBand(e, e.shiftKey || e.metaKey || e.ctrlKey);
+            stopEditing();
+            // one click on an empty spot selects the background (colour in the dock below)
+            startBand(e, e.shiftKey || e.metaKey || e.ctrlKey, undefined, true);
+          }}
+          onDoubleClick={(e) => {
+            // double-click on the background: write right there
+            if (cropping || e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains("xs-cv")) return;
+            addTextAt(e);
           }}
           onPointerMove={moveTo}
           onPointerUp={end}
@@ -717,18 +789,33 @@ export function CanvasEditor({
             <div className="xs-cv" data-l={lang} style={{ background: cur.bg ?? "#111", ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
               {[...cur.els]
                 .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
-                .map((e) => (
+                .map((e) => {
+                  const onDbl = (ev: React.MouseEvent) => {
+                    ev.stopPropagation();
+                    // a plain block (e.g. a white card): double-click writes on it, like on the background
+                    if (e.kind === "box" && !isLine(e)) return addTextAt(ev, e);
+                    // inside a group or a multiple selection, double-click picks just this element
+                    setSelIds([e.id]);
+                    if (e.kind === "text") setEditing(e.id);
+                    if (e.kind === "image") e.src ? startCrop(e.id) : ((fileTarget.current = e.id), fileIn.current?.click());
+                  };
+                  const off = e.lock && !selIds.includes(e.id);
+                  // thin lines get an invisible grab area around them (a 2 px rule is hard to hit)
+                  const pad = e.kind === "box" && isLine(e) && k ? 10 / k : 0;
+                  const horiz = e.w >= e.h;
+                  return (
+                  <Fragment key={e.id}>
+                  {pad > 0 && !off && (
+                    <div
+                      style={{ position: "absolute", left: e.x - (horiz ? 0 : pad), top: e.y - (horiz ? pad : 0), width: e.w + (horiz ? 0 : 2 * pad), height: e.h + (horiz ? 2 * pad : 0), zIndex: e.z ?? 1, transform: e.rot ? `rotate(${e.rot}deg)` : undefined, cursor: "move" }}
+                      onPointerDown={(ev) => begin(ev, e.id, "move")}
+                      onDoubleClick={onDbl}
+                    />
+                  )}
                   <div
-                    key={e.id}
-                    style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: e.lock && !selIds.includes(e.id) ? "none" : undefined }}
+                    style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: off ? "none" : undefined }}
                     onPointerDown={(ev) => begin(ev, e.id, "move")}
-                    onDoubleClick={(ev) => {
-                      ev.stopPropagation();
-                      // inside a group or a multiple selection, double-click picks just this element
-                      setSelIds([e.id]);
-                      if (e.kind === "text") setEditing(e.id);
-                      if (e.kind === "image") e.src ? startCrop(e.id) : ((fileTarget.current = e.id), fileIn.current?.click());
-                    }}
+                    onDoubleClick={onDbl}
                   >
                     <ElBody
                       el={e}
@@ -757,6 +844,10 @@ export function CanvasEditor({
                             onBlur={(ev) => {
                               const v = htmlToRich(ev.currentTarget);
                               setEditing(null);
+                              const isFresh = fresh.current === e.id;
+                              fresh.current = null;
+                              // a text made by double-click and left empty/untouched is not kept
+                              if (isFresh && (!v.trim() || v === tx(e.text, lang, fallback))) return remove([e.id]);
                               if (v !== tx(e.text, lang, fallback)) patchEl(e.id, { text: setText(e.text, lang, v) });
                             }}
                             onKeyDown={(ev) => {
@@ -768,7 +859,17 @@ export function CanvasEditor({
                       }
                     />
                   </div>
-                ))}
+                  </Fragment>
+                  );
+                })}
+              {/* the background is selected: an inner frame around the whole page */}
+              {pageSel && !selEls.length && !editing && (
+                <div className="pointer-events-none absolute inset-0" style={{ zIndex: 100000, boxShadow: `inset 0 0 0 ${3 / k}px #7c3aed` }}>
+                  <span className="absolute bg-[#7c3aed] font-mono text-white uppercase" style={{ left: 0, top: 0, fontSize: 12 / k, padding: `${3 / k}px ${8 / k}px`, letterSpacing: "0.08em" }}>
+                    {t("cv.pageBg")}
+                  </span>
+                </div>
+              )}
               {/* selection box with handles (sizes counter-scaled so they stay the same on screen) */}
               {cropEl?.src && nat?.src === cropEl.src && (() => {
                 const g = cropGeo(cropEl, nat);
@@ -854,6 +955,7 @@ export function CanvasEditor({
             {/* top line: what is selected + the main type controls, like the specimen header */}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground pb-3">
               <span className="label-xs max-w-48 truncate">{multi ? t("cv.selected", { n: selEls.length }) : el ? layerName(el) : t("dock.page")}</span>
+              {!el && !multi && <span className="text-xs text-muted-foreground">{t("dock.dblText")}</span>}
               {el?.kind === "text" && (
                 <>
                   <DockSelect
@@ -982,6 +1084,29 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
+                {el && isLine(el) && (
+                  <DockRow id="line" label={t("cv.line")}>
+                    <DockSlider
+                      className="max-w-80"
+                      label={t("dock.thickness")}
+                      value={lineW(el)}
+                      min={el.kind === "box" ? 1 : 0.25}
+                      max={el.kind === "box" ? 60 : 24}
+                      step={el.kind === "box" ? 1 : 0.25}
+                      format={(v) => `${v}px`}
+                      onLive={(v) => live(el.id, withLineW(el, v))}
+                      onCommit={settle}
+                    />
+                    <DockSep />
+                    <DockPick
+                      label={t("dock.thickness")}
+                      value={String(lineW(el))}
+                      onPick={(v) => patchEl(el.id, withLineW(el, Number(v)))}
+                      options={(el.kind === "box" ? [1, 2, 4, 8, 16] : [0.5, 1, 2, 4, 8]).map((n) => ({ v: String(n), label: String(n) }))}
+                    />
+                  </DockRow>
+                )}
+
                 {el && (
                   <DockRow
                     id="measures"
@@ -994,7 +1119,7 @@ export function CanvasEditor({
                             <input
                               type="number"
                               value={Math.round(el[key])}
-                              onChange={(ev) => Number.isFinite(+ev.target.value) && patchEl(el.id, { [key]: key === "w" || key === "h" ? Math.max(20, +ev.target.value) : +ev.target.value })}
+                              onChange={(ev) => Number.isFinite(+ev.target.value) && patchEl(el.id, { [key]: key === "w" || key === "h" ? Math.max(1, +ev.target.value) : +ev.target.value })}
                               className="h-7 w-20 border border-border bg-background px-1 text-center tabular-nums"
                               aria-label={key}
                               disabled={el.lock}
@@ -1083,7 +1208,7 @@ export function CanvasEditor({
                               <button
                                 type="button"
                                 onClick={(ev) => {
-                                  setEditing(null);
+                                  stopEditing();
                                   if (ev.shiftKey || ev.metaKey || ev.ctrlKey) setSelIds((s) => (s.includes(e.id) ? s.filter((x) => x !== e.id) : [...s, e.id]));
                                   else setSelIds([e.id]);
                                 }} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
