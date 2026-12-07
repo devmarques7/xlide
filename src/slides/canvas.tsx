@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
+import { CanvasFlow } from "./flow";
 import { loadFont } from "./fonts";
 
 /** Free canvas slides are drawn on a fixed 1920×1080 page and scaled to fit their box. */
@@ -9,13 +10,13 @@ export const CANVAS_H = 1080;
 /** Scale + offset that fit the 1920×1080 page inside an element. */
 export function useCanvasFit<T extends HTMLElement>() {
   const ref = useRef<T>(null);
-  const [fit, setFit] = useState({ k: 0, x: 0, y: 0 });
+  const [fit, setFit] = useState({ k: 0, x: 0, y: 0, w: 0, h: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const k = Math.min(el.clientWidth / CANVAS_W, el.clientHeight / CANVAS_H) || 0;
-      setFit({ k, x: (el.clientWidth - CANVAS_W * k) / 2, y: (el.clientHeight - CANVAS_H * k) / 2 });
+      setFit({ k, x: (el.clientWidth - CANVAS_W * k) / 2, y: (el.clientHeight - CANVAS_H * k) / 2, w: el.clientWidth, h: el.clientHeight });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -184,12 +185,15 @@ export function canvasFonts(canvas?: SlideCanvas) {
 }
 
 /** Read-only canvas page, scaled into its parent (slides, present, view, thumbnails). */
-export function CanvasStage({ canvas, lang, fallback }: { canvas: SlideCanvas; lang: Locale; fallback?: Locale }) {
+export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: { canvas: SlideCanvas; lang: Locale; fallback?: Locale; responsive?: boolean; padBottom?: string }) {
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
   useEffect(() => canvasFonts(canvas), [canvas]);
+  // Live on a tall or narrow screen (phone, tablet upright): re-lay the page out as a scrolling flow.
+  const flow = responsive && fit.w > 0 && (fit.w / fit.h < 0.9 || fit.w < 640);
   return (
-    <div ref={ref} className="xs-art">
-      {fit.k > 0 && (
+    <div ref={ref} className={flow ? "xs-art xs-art-flow" : "xs-art"}>
+      {flow && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} minHeight="100%" padBottom={padBottom} />}
+      {!flow && fit.k > 0 && (
         <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
           {[...canvas.els]
             .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))

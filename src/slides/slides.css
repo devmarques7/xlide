@@ -686,6 +686,9 @@
 .xs-cv[data-l="en"] [lang]:not([lang="en"]),
 .xs-cv[data-l="nl"] [lang]:not([lang="nl"]),
 .xs-cv-mini[data-l="pt"] [lang]:not([lang="pt"]),
+.xs-flow[data-l="pt"] [lang]:not([lang="pt"]),
+.xs-flow[data-l="en"] [lang]:not([lang="en"]),
+.xs-flow[data-l="nl"] [lang]:not([lang="nl"]),
 .xs-cv-mini[data-l="en"] [lang]:not([lang="en"]),
 .xs-cv-mini[data-l="nl"] [lang]:not([lang="nl"]) {
   display: none !important;
@@ -703,3 +706,10 @@
   color: rgba(128, 128, 128, 0.8);
   font-size: 64px;
 }
+
+/* Responsive flow of a canvas slide (phones, tall screens, the site view) */
+.xs-art-flow { overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.xs-flow { position: relative; width: 100%; max-width: 100%; overflow: hidden; text-align: left; }
+.xs-flow * { box-sizing: border-box; }
+.xs-flow-bg { position: absolute; inset: 0; pointer-events: none; }
+.xs-flow img { max-width: 100%; }

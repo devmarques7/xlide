@@ -71,12 +71,12 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
       }
       lang={lang}
     >
-      <Layout s={slide} T={T} lang={lang} />
+      <Layout s={slide} T={T} lang={lang} live={live} />
     </div>
   );
 }
 
-type LayoutProps = { s: Slide; T: (v: LText | undefined) => string; lang?: Locale };
+type LayoutProps = { s: Slide; T: (v: LText | undefined) => string; lang?: Locale; live?: boolean };
 
 function Lines({ text }: { text: string }) {
   return (
@@ -509,7 +509,7 @@ function artDoc(html: string, lang: string) {
 }
 function Art(props: LayoutProps) {
   const { s, lang } = props;
-  if (s.canvas) return <CanvasStage canvas={s.canvas} lang={lang ?? "pt"} />;
+  if (s.canvas) return <CanvasStage canvas={s.canvas} lang={lang ?? "pt"} responsive={props.live} padBottom={props.live ? "calc(clamp(24px, 7cqw, 72px) + 4.5rem)" : undefined} />;
   return <ArtHtml {...props} />;
 }
 function ArtHtml({ s, T, lang }: LayoutProps) {
