@@ -104,7 +104,7 @@ export function blockKey(title) {
   return String(title ?? "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/^[\s\d.·\-_)]+/, "")
+    .replace(/^\s*\d+\s*[.·\-_)]+\s*/, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 }

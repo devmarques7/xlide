@@ -127,7 +127,7 @@ Estados: `rascunho` → `salvo` → `feito` · `arquivado` · `lixeira`. Transi�
 - **Música:** `create_song` (com `folder`, `key`, `notes`, `brand_id`), `update_song`, `retime_song`
 - **Arquivos:** `list_files`, `save_file`, `set_file_status`
 - **Programas:** `list_programs`, `get_program`, `create_program`, `add_program_items`, `update_program_item`, `move_program_item`, `remove_program_items`, `set_program_status`, `set_program_settings`, `duplicate_program`
-- **Boards:** `list_boards`, `get_board`, `create_board`, `add_nodes`, `update_node`, `connect_nodes`, `remove_items`, `add_mood_items`, `update_mood_item`, `brand_sheet`, `arrange`, `draw`, `preview_board`, `share_link`, `update_board`
+- **Boards:** `list_boards`, `get_board`, `create_board`, `add_nodes`, `update_node`, `connect_nodes`, `remove_items`, `add_mood_items`, `update_mood_item`, `gallery_folders`, `add_gallery_images`, `read_moodboard`, `brand_sheet`, `arrange`, `draw`, `preview_board`, `share_link`, `update_board`
 - **Auditoria (admin):** `get_audit_report`, `get_audit_feed`
 - **Esta skill:** `read_skill`
 
