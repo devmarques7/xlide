@@ -22,6 +22,7 @@ function customFonts(): Custom[] {
     return [];
   }
 }
+const gf = (f: string) => encodeURIComponent(f).replace(/%20/g, "+");
 const slug = (f: string) => f.toLowerCase().trim().replace(/\s+/g, "-");
 
 export function loadFont(family?: string) {
@@ -40,7 +41,9 @@ export function loadFont(family?: string) {
   const urls = fs
     ? [`https://api.fontshare.com/v2/css?f[]=${fs}@300,400,500,600,700&display=swap`]
     : [
-        `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}:wght@300;400;500;600;700;800&display=swap`,
+        `https://fonts.googleapis.com/css2?family=${gf(family)}:wght@300;400;500;600;700;800&display=swap`,
+        // single-weight families (e.g. Instrument Serif) refuse the weight list: ask regular + italic
+        `https://fonts.googleapis.com/css2?family=${gf(family)}:ital@0;1&display=swap`,
         `https://api.fontshare.com/v2/css?f[]=${slug(family)}@300,400,500,600,700&display=swap`,
         `https://cdn.jsdelivr.net/npm/@fontsource/${slug(family)}@latest/index.css`,
       ];
@@ -57,4 +60,13 @@ export function loadFont(family?: string) {
     document.head.appendChild(l);
   };
   tryAt(0);
+  // italic 400 too when Google has it (best effort; ignored when the family has no italic)
+  if (!fs) {
+    const it = document.createElement("link");
+    it.id = id + "-i";
+    it.rel = "stylesheet";
+    it.href = `https://fonts.googleapis.com/css2?family=${gf(family)}:ital@1&display=swap`;
+    it.onerror = () => it.remove();
+    document.head.appendChild(it);
+  }
 }

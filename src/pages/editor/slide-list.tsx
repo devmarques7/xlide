@@ -3,7 +3,8 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, Copy, GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Copy, GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -12,6 +13,22 @@ import { usePrefs } from "@/lib/prefs";
 import type { Locale, Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SlideFrame } from "@/slides/SlideView";
+
+const CLIP = "xlide.slideclip";
+/** Copied slide (kept between decks and tabs). */
+export function readSlideClip(): Slide | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(CLIP) || "null");
+    return s && typeof s === "object" && s.layout ? (s as Slide) : null;
+  } catch {
+    return null;
+  }
+}
+export function writeSlideClip(s: Slide) {
+  const json = JSON.stringify(s);
+  localStorage.setItem(CLIP, json);
+  navigator.clipboard?.writeText(json).catch(() => {});
+}
 
 interface Props {
   slides: Slide[];
@@ -23,9 +40,13 @@ interface Props {
   onReorder: (slides: Slide[]) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
+  onCopy: (id: string) => void;
+  onPaste: (id: string) => void;
+  /** Last tile of the list (add slide). */
+  footer?: ReactNode;
 }
 
-export function SlideList({ slides, onReorder, ...rest }: Props) {
+export function SlideList({ slides, onReorder, footer, ...rest }: Props) {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 6 } }),
@@ -53,6 +74,7 @@ export function SlideList({ slides, onReorder, ...rest }: Props) {
           {slides.map((s, i) => (
             <SortableThumb key={s.id} slide={s} index={i} total={slides.length} onMove={move} {...rest} />
           ))}
+          {footer && <li className="shrink-0 lg:w-full">{footer}</li>}
         </ol>
       </SortableContext>
     </DndContext>
@@ -70,18 +92,27 @@ function SortableThumb({
   onSelect,
   onDuplicate,
   onDelete,
+  onCopy,
+  onPaste,
   onMove,
-}: Omit<Props, "slides" | "onReorder"> & { slide: Slide; index: number; total: number; onMove: (id: string, d: -1 | 1) => void }) {
+}: Omit<Props, "slides" | "onReorder" | "footer"> & { slide: Slide; index: number; total: number; onMove: (id: string, d: -1 | 1) => void }) {
   const { t } = usePrefs();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id });
   const active = selected === slide.id;
   const issues = issueCount(index);
+  // right-click opens the same menu as the ⋮ button
+  const [menu, setMenu] = useState(false);
 
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("group relative w-40 shrink-0 lg:w-full", isDragging && "z-10 opacity-80")}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onSelect(slide.id);
+        setMenu(true);
+      }}
     >
       <div className="mb-1.5 flex items-center gap-1.5">
         <span className={cn("label-xs tabular-nums", active ? "text-foreground" : "text-muted-foreground")}>
@@ -105,13 +136,13 @@ function SortableThumb({
         >
           <SlideFrame slide={slide} lang={lang} fallback={fallback} className="pointer-events-none" />
         </button>
-        <div className="absolute top-1 right-1 flex gap-0.5 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100">
+        <div className="absolute top-1 right-1 flex gap-0.5 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100" style={menu ? { opacity: 1 } : undefined}>
           <span className="hidden size-7 cursor-grab place-items-center rounded-md bg-background/85 text-muted-foreground backdrop-blur lg:grid" title={t("editor.dragHint")}>
             <GripVertical className="size-3.5" />
           </span>
-          <DropdownMenu>
+          <DropdownMenu open={menu} onOpenChange={setMenu}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="size-7 bg-background/85 backdrop-blur" aria-label="Menu">
+              <Button variant="ghost" size="icon-sm" className={cn("size-7 bg-background/85 backdrop-blur", menu && "opacity-100")} aria-label="Menu">
                 <MoreVertical />
               </Button>
             </DropdownMenuTrigger>
@@ -125,6 +156,14 @@ function SortableThumb({
               <DropdownMenuItem onSelect={() => onDuplicate(slide.id)}>
                 <Copy /> {t("editor.duplicate")}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onCopy(slide.id)}>
+                <ClipboardCopy /> {t("editor.copySlide")}
+              </DropdownMenuItem>
+              {readSlideClip() && (
+                <DropdownMenuItem onSelect={() => onPaste(slide.id)}>
+                  <ClipboardPaste /> {t("editor.pasteSlide")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={total <= 1} onSelect={() => onDelete(slide.id)}>
                 <Trash2 /> {t("editor.delete")}

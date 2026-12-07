@@ -171,7 +171,9 @@ export function CanvasEditor({
     const box = cropBox.current;
     if (!box || !cropEl) return;
     const onWheel = (ev: WheelEvent) => {
+      if (ev.ctrlKey || ev.metaKey) return; // Ctrl/⌘ + scroll zooms the whole stage
       ev.preventDefault();
+      ev.stopPropagation();
       zoomCrop((cropEl.crop ?? 1) * (1 - ev.deltaY * 0.0015));
     };
     box.addEventListener("wheel", onWheel, { passive: false });
@@ -564,7 +566,7 @@ export function CanvasEditor({
 
       {/* stage (+ image adjustments beside it when a photo is selected) */}
       <div className="flex flex-col gap-2 xl:flex-row xl:items-start">
-      <div className="mx-auto w-full min-w-0 flex-1" style={{ maxWidth: `${zoom}%` }}>
+      <div className={cn("mx-auto min-w-0", zoom <= 100 ? "w-full flex-1" : "shrink-0")} style={zoom <= 100 ? { maxWidth: `${zoom}%` } : { width: `${zoom}%` }}>
         <div
           ref={ref}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"

@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Braces, Shapes, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { analyzeDeck } from "@/lib/analysis";
 import { LOCALE_SHORT } from "@/lib/i18n";
 import { blankSlide } from "@/lib/importer";
@@ -27,7 +27,7 @@ import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTi
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
-import { SlideList } from "./editor/slide-list";
+import { readSlideClip, SlideList, writeSlideClip } from "./editor/slide-list";
 
 export default function Editor() {
   const { id } = useParams();
@@ -61,9 +61,16 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   // ?tab=identidade abre direto na identidade (nova apresentação "com o Claude")
   const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get("tab") === "identidade" ? "identity" : "content"));
   const [shareOpen, setShareOpen] = useState(false);
+  // Right panel: closed by default; the tab buttons live in the header and open/close it.
+  const [panel, setPanelState] = useState(() => tab === "identity" || localStorage.getItem("xlide.editor.panel") === "1");
+  const setPanel = (v: boolean) => {
+    setPanelState(v);
+    localStorage.setItem("xlide.editor.panel", v ? "1" : "0");
+  };
+  const openTab = (v: string) => (panel && tab === v ? setPanel(false) : (setTab(v), setPanel(true)));
   // Aba Aparelhos: o palco mostra o slide no celular / tablet / desktop escolhido
   const [view, setView] = useState<DeviceView>(DEFAULT_VIEW);
-  const devices = tab === "devices";
+  const devices = panel && tab === "devices";
   const bulkInput = useRef<HTMLInputElement>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
@@ -125,7 +132,22 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     if (s) setSelected(s.id);
   };
   // Stage size (zoom) and ← → between slides (canvas slides handle their own keys).
-  const [zoom, setZoom] = useState(100);
+  const [zoom, setZoomRaw] = useState(100);
+  const setZoom = (z: number | ((z: number) => number)) =>
+    setZoomRaw((cur) => Math.round(Math.min(300, Math.max(25, typeof z === "function" ? z(cur) : z))));
+  const stage = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    // Ctrl/⌘ + scroll (and trackpad pinch) zooms the stage instead of the page
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => z * (1 - Math.max(-0.5, Math.min(0.5, e.deltaY * 0.004))));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const canvasSlide = slide?.layout === "art" && !!slide.canvas;
   useEffect(() => {
     if (canvasSlide && !devices) return;
@@ -140,6 +162,43 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   });
 
   const title = tx(deck.title, editLang, deck.defaultLanguage);
+  const TABS = [
+    { v: "content", icon: FileText, label: music ? t("editor.tabLyrics") : t("editor.content") },
+    { v: "design", icon: Palette, label: music ? t("editor.tabStyle") : t("editor.design") },
+    { v: "analysis", icon: music ? Clock : BarChart3, label: music ? t("editor.tabTime") : t("editor.analysis") },
+    ...(music ? [] : [{ v: "identity", icon: Fingerprint, label: t("id.tab") }]),
+    { v: "devices", icon: MonitorSmartphone, label: t("dev.tab") },
+    { v: "assets", icon: Shapes, label: t("assets.tab") },
+    { v: "json", icon: Braces, label: t("editor.json") },
+    { v: "deck", icon: music ? Music2 : Settings2, label: music ? t("editor.tabMusic") : t("editor.deck") },
+  ];
+  const tabButtons = (
+    <div className="flex items-center gap-0.5" role="toolbar" aria-label={t("editor.panels")}>
+      {TABS.map(({ v, icon: Icon, label }) => (
+        <Button
+          key={v}
+          variant={panel && tab === v ? "secondary" : "ghost"}
+          size="icon-sm"
+          className="size-9 shrink-0"
+          onClick={() => openTab(v)}
+          aria-pressed={panel && tab === v}
+          aria-label={label}
+          title={label}
+        >
+          <Icon />
+        </Button>
+      ))}
+    </div>
+  );
+  const pasteAfter = (i: number) => {
+    const s = readSlideClip();
+    if (!s) return;
+    const next = [...deck.slides];
+    const n = { ...s, id: uid("s_") };
+    next.splice(i + 1, 0, n);
+    setSlides(next);
+    setSelected(n.id);
+  };
 
   return (
     <DeckLook deck={deck} lang={editLang}>
@@ -157,6 +216,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             <p className="label-xs truncate text-muted-foreground">{t("editor.deck")}</p>
             <h1 className="truncate text-sm font-medium uppercase tracking-tight sm:text-base">{title || t("common.untitled")}</h1>
           </div>
+          <div className="hidden border-r border-border pr-2 lg:block">{tabButtons}</div>
 
           {deck.languages.length > 1 && (
             <div className="hidden items-center gap-1 rounded-lg bg-muted p-1 sm:flex" role="group" aria-label={t("editor.editingIn")}>
@@ -172,7 +232,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               ))}
             </div>
           )}
-          <FontSizeControl compact className="hidden md:inline-flex" />
+          <FontSizeControl compact className="hidden 2xl:inline-flex" />
           <PrefsMenu />
           <Button variant="outline" size="sm" className="h-10" onClick={() => setShareOpen(true)} aria-label={t("editor.share")}>
             <Share2 /> <span className="hidden sm:inline">{t("editor.share")}</span>
@@ -189,6 +249,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             <Play /> <span className="hidden sm:inline">{t("editor.present")}</span>
           </Button>
         </div>
+        <div className="overflow-x-auto border-t border-border px-3 py-1.5 no-scrollbar lg:hidden">{tabButtons}</div>
         {deck.languages.length > 1 && (
           <div className="flex items-center gap-2 border-t border-border px-4 py-2 sm:hidden">
             <span className="label-xs text-muted-foreground">{t("editor.editingIn")}</span>
@@ -211,21 +272,20 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Slides rail */}
         <aside className="order-2 border-b border-border lg:order-1 lg:w-56 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:p-4 xl:w-64">
-          <div className="flex items-center justify-between px-4 pt-3 lg:px-0 lg:pt-0 lg:pb-3">
-            <span className="label-xs text-muted-foreground">
+          <div className="space-y-2 px-4 pt-3 lg:px-0 lg:pt-0 lg:pb-4">
+            <span className="label-xs block text-muted-foreground">
               {t("editor.slides")} · {deck.slides.length}
             </span>
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              className="ml-auto"
+              className="h-10 w-full justify-start"
               onClick={() => bulkInput.current?.click()}
               disabled={!!bulk}
-              aria-label={t("editor.importImages")}
               title={t("editor.importImagesHint")}
             >
               {bulk ? <Loader2 className="animate-spin" /> : <ImagePlus />}
-              <span className="lg:hidden xl:inline">{bulk ? t("editor.importingImages", bulk) : t("editor.importImages")}</span>
+              <span className="truncate">{bulk ? t("editor.importingImages", bulk) : t("editor.importImages")}</span>
             </Button>
             <input
               ref={bulkInput}
@@ -238,25 +298,6 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 e.target.value = "";
               }}
             />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" aria-label={t("editor.addSlide")}>
-                  <Plus /> <span className="lg:hidden xl:inline">{t("editor.addSlide")}</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {layoutGroups(deck.template).map(([tpl, group], gi) => (
-                  <div key={gi}>
-                    <DropdownMenuLabel>{t(`template.${tpl}`)}</DropdownMenuLabel>
-                    {group.map((l) => (
-                      <DropdownMenuItem key={l} onSelect={() => insertAfter(blankSlide(l))}>
-                        {t(`layout.${l}`)}
-                      </DropdownMenuItem>
-                    ))}
-                  </div>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
           <SlideList
             slides={deck.slides}
@@ -271,11 +312,61 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               if (s) insertAfter({ ...structuredClone(s), id: uid("s_") });
             }}
             onDelete={(sid) => setSlides(deck.slides.filter((x) => x.id !== sid))}
+            onCopy={(sid) => {
+              const s = deck.slides.find((x) => x.id === sid);
+              if (s) (writeSlideClip(s), toast(t("editor.slideCopied")));
+            }}
+            onPaste={(sid) => pasteAfter(deck.slides.findIndex((x) => x.id === sid))}
+            footer={
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="grid aspect-video w-40 shrink-0 place-items-center border border-dashed border-border text-muted-foreground transition-colors hover:border-foreground hover:text-foreground lg:w-full"
+                    aria-label={t("editor.addSlide")}
+                  >
+                    <span className="flex items-center gap-1.5 text-xs">
+                      <Plus className="size-4" /> {t("editor.addSlide")}
+                    </span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="top">
+                  {readSlideClip() && (
+                    <DropdownMenuItem onSelect={() => pasteAfter(deck.slides.length - 1)}>{t("editor.pasteSlide")}</DropdownMenuItem>
+                  )}
+                  {layoutGroups(deck.template).map(([tpl, group], gi) => (
+                    <div key={gi}>
+                      <DropdownMenuLabel>{t(`template.${tpl}`)}</DropdownMenuLabel>
+                      {group.map((l) => (
+                        <DropdownMenuItem
+                          key={l}
+                          onSelect={() => {
+                            const n = blankSlide(l);
+                            setSlides([...deck.slides, n]);
+                            setSelected(n.id);
+                          }}
+                        >
+                          {t(`layout.${l}`)}
+                        </DropdownMenuItem>
+                      ))}
+                    </div>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            }
           />
         </aside>
 
         {/* Stage */}
-        <main className="order-1 flex flex-col gap-3 p-4 lg:order-2 lg:min-w-0 lg:flex-1 lg:justify-center lg:overflow-y-auto lg:bg-muted/40 lg:p-8">
+        <main
+          ref={stage}
+          className="order-1 flex flex-col gap-3 p-4 lg:order-2 lg:min-w-0 lg:flex-1 lg:overflow-auto lg:bg-muted/40 lg:p-8"
+          style={{
+            backgroundImage: "radial-gradient(circle, color-mix(in srgb, var(--foreground) 22%, transparent) 1px, transparent 1.2px)",
+            backgroundSize: `${22 * (zoom / 100)}px ${22 * (zoom / 100)}px`,
+          }}
+        >
+          <div className="my-auto flex flex-col gap-3">
           {slide ? (
             <>
               {devices ? (
@@ -293,11 +384,11 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   onNext={() => go(index + 1)}
                 />
               ) : (
-                <div className="mx-auto w-full max-w-5xl" style={{ maxWidth: `min(64rem, ${zoom}%)` }}>
+                <div className="mx-auto shrink-0" style={{ width: `calc(min(64rem, 100%) * ${zoom / 100})` }}>
                   <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
                 </div>
               )}
-              <div className={cn("mx-auto flex w-full items-center gap-2", !canvasSlide && !devices && "max-w-5xl")}>
+              <div className={cn("sticky left-0 mx-auto flex w-full items-center gap-2", !canvasSlide && !devices && "max-w-5xl")}>
                 <Button variant="ghost" size="icon-sm" onClick={() => go(index - 1)} disabled={index === 0} aria-label={t("present.prev")}>
                   <ChevronLeft />
                 </Button>
@@ -308,11 +399,18 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   <ChevronRight />
                 </Button>
                 {devices ? <span className="ml-auto" /> : (
-                <label className="label-xs ml-auto flex items-center gap-2 text-muted-foreground">
-                  {t("cv.zoom")}
-                  <input type="range" min={40} max={100} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
-                  <span className="w-9 tabular-nums">{zoom}%</span>
-                </label>
+                <div className="label-xs ml-auto flex items-center gap-1 text-muted-foreground" title={t("editor.zoomHint")}>
+                  <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z / 1.2)} aria-label={t("editor.zoomOut")}>
+                    <Minus />
+                  </Button>
+                  <input type="range" min={25} max={300} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" aria-label={t("cv.zoom")} />
+                  <Button variant="ghost" size="icon-sm" onClick={() => setZoom((z) => z * 1.2)} aria-label={t("editor.zoomIn")}>
+                    <Plus />
+                  </Button>
+                  <button type="button" className="w-12 tabular-nums hover:text-foreground" onClick={() => setZoom(100)} title={t("editor.zoomFit")}>
+                    {zoom}%
+                  </button>
+                </div>
                 )}
                 <span className="label-xs text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
               </div>
@@ -320,42 +418,19 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
           ) : (
             <p className="text-center text-muted-foreground">{t("editor.selectSlide")}</p>
           )}
+          </div>
         </main>
 
-        {/* Inspector */}
+        {/* Inspector (opens from the header buttons) */}
+        {panel && (
         <aside className="order-3 lg:w-[22rem] lg:shrink-0 lg:overflow-y-auto lg:border-l lg:border-border xl:w-[26rem]">
           <Tabs value={tab} onValueChange={setTab} className="flex flex-col">
-            <div className="z-30 border-b border-border bg-background/95 p-3 backdrop-blur lg:sticky lg:top-0">
-              <TabsList className="w-full">
-                <TabsTrigger value="content" aria-label={music ? t("editor.tabLyrics") : t("editor.content")}>
-                  <FileText /> <span className="hidden min-[400px]:inline">{music ? t("editor.tabLyrics") : t("editor.content")}</span>
-                </TabsTrigger>
-                <TabsTrigger value="design" aria-label={music ? t("editor.tabStyle") : t("editor.design")}>
-                  <Palette /> <span className="hidden min-[400px]:inline">{music ? t("editor.tabStyle") : t("editor.design")}</span>
-                </TabsTrigger>
-                <TabsTrigger value="analysis" aria-label={music ? t("editor.tabTime") : t("editor.analysis")} title={music ? t("editor.tabTime") : t("editor.analysis")}>
-                  {music ? <Clock /> : <BarChart3 />}
-                  {/* com a aba Identidade, "Análise" fica só no ícone para caber */}
-                  {music && <span className="hidden min-[400px]:inline">{t("editor.tabTime")}</span>}
-                </TabsTrigger>
-                {!music && (
-                  <TabsTrigger value="identity" aria-label={t("id.tab")} title={t("id.tab")}>
-                    <Fingerprint />
-                  </TabsTrigger>
-                )}
-                <TabsTrigger value="devices" aria-label={t("dev.tab")} title={t("dev.tab")}>
-                  <MonitorSmartphone />
-                </TabsTrigger>
-                <TabsTrigger value="assets" aria-label={t("assets.tab")} title={t("assets.tab")}>
-                  <Shapes />
-                </TabsTrigger>
-                <TabsTrigger value="json" aria-label={t("editor.json")}>
-                  <Braces />
-                </TabsTrigger>
-                <TabsTrigger value="deck" aria-label={music ? t("editor.tabMusic") : t("editor.deck")} title={music ? t("editor.tabMusic") : undefined}>
-                  {music ? <Music2 /> : <Settings2 />}
-                </TabsTrigger>
-              </TabsList>
+            <div className="z-30 flex items-center gap-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur lg:sticky lg:top-0">
+              <span className="label-xs flex-1 truncate">{TABS.find((x) => x.v === tab)?.label}</span>
+              <Button variant="ghost" size="icon-sm" onClick={() => setPanel(false)} aria-label={t("editor.closePanel")} title={t("editor.closePanel")}>
+                <PanelRightClose className="hidden lg:block" />
+                <X className="lg:hidden" />
+              </Button>
             </div>
             <div className="p-4 pb-24 lg:pb-8">
               <TabsContent value="content">
@@ -418,6 +493,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             </div>
           </Tabs>
         </aside>
+        )}
       </div>
 
       <ShareDialog id={deck.id} title={title} open={shareOpen} onOpenChange={setShareOpen} />
