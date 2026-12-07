@@ -731,37 +731,6 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
-                {deckKit && (
-                  <DockRow
-                    id="kitfonts"
-                    label={t("dock.kitFonts")}
-                    aside={
-                      <>
-                        <DockAction onClick={deckKit.linkDeck} disabled={!FONT_ROLES.some((r) => kf[r])} title={t("dock.linkAllHint")}>{t("dock.linkAll")}</DockAction>
-                        <DockAction onClick={deckKit.fromDeck} disabled={!deckKit.deckFonts.length} title={t("dock.kitFromDeckHint")}>{t("dock.kitFromDeck")}</DockAction>
-                      </>
-                    }
-                    more={
-                      <span className="max-w-xl text-xs text-muted-foreground">
-                        {t("dock.linkAllHint")}. {t("dock.kitFromDeckHint")}.
-                      </span>
-                    }
-                  >
-                    {FONT_ROLES.map((r) => (
-                      <span key={r} className="flex items-baseline gap-2">
-                        <span className="text-xs text-muted-foreground">{t(ROLE_KEY[r])}</span>
-                        <DockSelect
-                          label={t(ROLE_KEY[r])}
-                          value={kf[r] ?? ""}
-                          onChange={(v) => deckKit.set({ ...kf, [r]: v || undefined })}
-                          options={[{ v: "", label: "—" }, ...[...new Set([...(kf[r] ? [kf[r]!] : []), ...deckKit.deckFonts, ...fonts])].map((f) => ({ v: f, label: f, font: f }))]}
-                        />
-                        <span className="label-xs tabular-nums text-muted-foreground">{t("dock.uses", { n: deckKit.uses[r] })}</span>
-                      </span>
-                    ))}
-                  </DockRow>
-                )}
-
                 {el?.kind === "image" && (
                   <DockRow
                     id="image"

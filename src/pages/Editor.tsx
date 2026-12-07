@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, ChevronDown, Minus, Braces, Shapes, Asterisk, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -27,6 +27,7 @@ import { GraphicsPanel } from "./editor/graphics-panel";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
+import { KitFontsPanel } from "./editor/kit-fonts";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
 import { readSlideClip, SlideList, writeSlideClip } from "./editor/slide-list";
 
@@ -168,6 +169,8 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     linkDeck(fonts);
     toast(t("dock.kitCreated", { fonts: Object.values(fonts).filter(Boolean).join(" · ") }));
   };
+
+  const deckKit = { fonts: deck.identity?.fonts ?? {}, applied: deck.identity?.apply !== false, uses: kitUses, deckFonts, set: setKitFonts, linkDeck: () => linkDeck(), fromDeck: kitFromDeck };
 
   const insertAfter = (s: Slide) => {
     const next = [...deck.slides];
@@ -434,7 +437,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   onPrev={() => go(index - 1)}
                   onNext={() => go(index + 1)}
                   dock={dockSlot}
-                  kit={{ fonts: deck.identity?.fonts ?? {}, applied: deck.identity?.apply !== false, uses: kitUses, deckFonts, set: setKitFonts, linkDeck: () => linkDeck(), fromDeck: kitFromDeck }}
+                  kit={deckKit}
                 />
               ) : (
                 <div className="mx-auto shrink-0" style={{ width: `calc(min(64rem, 100%) * ${zoom / 100})` }}>
@@ -473,19 +476,22 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
           )}
           </div>
         </main>
-        {/* Bottom: the canvas Edit mode dock (portal target) and the panel opened from the header buttons */}
-        <div className={cn("shrink-0 border-t border-foreground bg-background lg:max-h-[52vh] lg:overflow-y-auto", !panel && !(canvasSlide && !devices) && "hidden")}>
-        <div ref={setDockSlot} className={cn("px-4 pt-3 pb-4 lg:px-8", !(canvasSlide && !devices) && "hidden")} />
+        {/* Footer: the canvas Edit mode dock (text, colour, adjustments) — portal target */}
+        <div ref={setDockSlot} className={cn("shrink-0 border-t border-foreground bg-background px-4 pt-3 pb-4 lg:max-h-[46vh] lg:overflow-y-auto lg:px-8", !(canvasSlide && !devices) && "hidden")} />
+        </div>
+
+        {/* Right drawer: content (library, uploads, elements, brand kit, import, settings). It sits beside the stage and pushes it, never on top. */}
         {panel && (
-        <section className="border-t border-border">
+        <aside className="order-3 border-t border-border bg-background lg:w-[24rem] lg:shrink-0 lg:overflow-y-auto lg:border-t-0 lg:border-l xl:w-[28rem]">
           <Tabs value={tab} onValueChange={setTab} className="flex flex-col">
-            <div className="z-30 flex items-center gap-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur lg:sticky lg:top-0 lg:px-8">
-              <span className="label-xs flex-1 truncate">{TABS.find((x) => x.v === tab)?.label}</span>
+            <div className="z-30 flex items-center gap-2 border-b border-foreground bg-background/95 px-4 py-3 backdrop-blur lg:sticky lg:top-0">
+              <span className="flex-1 truncate text-[0.95rem] font-semibold tracking-tight">{TABS.find((x) => x.v === tab)?.label}</span>
               <Button variant="ghost" size="icon-sm" onClick={() => setPanel(false)} aria-label={t("editor.closePanel")} title={t("editor.closePanel")}>
-                <ChevronDown />
+                <PanelRightClose className="hidden lg:block" />
+                <X className="lg:hidden" />
               </Button>
             </div>
-            <div className="mx-auto w-full max-w-5xl p-4 pb-24 lg:px-8 lg:pb-8">
+            <div className="p-4 pb-24 lg:pb-8">
               <TabsContent value="content">
                 {slide && (
                   <SlideContentForm
@@ -519,6 +525,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 )}
               </TabsContent>
               <TabsContent value="identity">
+                <div className="mb-6">
+                  <KitFontsPanel kit={deckKit} />
+                </div>
                 <IdentityPanel deck={deck} slide={slide} onChange={update} onSlide={patchSlide} />
               </TabsContent>
               <TabsContent value="devices">
@@ -548,10 +557,8 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               </TabsContent>
             </div>
           </Tabs>
-        </section>
+        </aside>
         )}
-        </div>
-        </div>
       </div>
 
       <ShareDialog id={deck.id} title={title} open={shareOpen} onOpenChange={setShareOpen} />
