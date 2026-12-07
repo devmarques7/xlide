@@ -44,6 +44,8 @@ export default function Login() {
     // o XLIDE v2 (/v2/…) é HTML à parte, fora do roteador
     const go = () => (from.startsWith("/v2") ? location.replace(from) : navigate(from, { replace: true }));
     const check = async (mail?: string) => {
+      // convidado de um link de compartilhamento (/c/…): não precisa ser da equipe
+      if (from.startsWith("/c/")) return go();
       setChecking(true);
       const ok = await ensureMember(inviteToken).catch(() => false);
       if (!alive) return;

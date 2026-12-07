@@ -9,6 +9,10 @@ import { renderPreview } from "./_preview.js";
 import { storeImage } from "./_imagestore.js";
 import { callLiveTool, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "./_live.js";
 import { CONTEXT_MD, SKILL_MD } from "../shared/skill.js";
+import { SHARE_TOOLS, callShareTool, isShareTool } from "./_shares.js";
+
+const TOOLS_EXTRA = [...LIVE_TOOLS, ...SHARE_TOOLS];
+const callExtra = (name, args, origin) => (isShareTool(name) ? callShareTool(name, args, origin) : callLiveTool(name, args, origin));
 
 // A skill especialista vai junto com a conexão: ferramenta read_skill, recursos e um prompt "especialista".
 const RESOURCES = [
@@ -27,7 +31,7 @@ export default async function handler(req, res) {
   const actor = await requireActor(req, res, "edit");
   if (!actor) return;
   if (needRedis(res, { supabaseOk: true })) return;
-  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, boardStore, originOf(req), { renderPreview, storeImage, extraTools: LIVE_TOOLS, extraCall: callLiveTool, extraInstructions: LIVE_INSTRUCTIONS, resources: RESOURCES, prompts: PROMPTS }));
+  const { status, body } = await runAs(actor, () => handleMcpBody(req.body, boardStore, originOf(req), { renderPreview, storeImage, extraTools: TOOLS_EXTRA, extraCall: callExtra, extraInstructions: LIVE_INSTRUCTIONS + " Compartilhar com o cliente: share_project cria o link /c/<id> de um projeto (decks + mapa mental e/ou moodboard do board), com permissão ver/comentar/editar, dias de validade, código opcional, e-mails permitidos e repasse; o cliente entra com o Google. list_shares, update_share (mais dias, cancelar) e share_insights (quem entrou, tempo por área e por slide, o que abriu, cliques, comentários, repasses).", resources: RESOURCES, prompts: PROMPTS }));
   if (!body) return res.status(status).end();
   res.status(status).json(body);
 }

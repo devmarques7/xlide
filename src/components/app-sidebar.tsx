@@ -1,5 +1,5 @@
 import {
-  ArrowUpRight, Asterisk, AudioLines, CalendarDays, ChevronDown, Clock, FileText, Folder, Home, LayoutGrid, ListOrdered, type LucideIcon, Map as MapIcon,
+  ArrowUpRight, Asterisk, AudioLines, CalendarDays, ChevronDown, Clock, FileText, Folder, Home, LayoutGrid, Link2, ListOrdered, type LucideIcon, Map as MapIcon,
   Monitor, Moon, Music2, PaintBucket, Palette, Plus, Presentation, Radio, Settings, Shapes, SlidersHorizontal, Sun, Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -53,7 +53,7 @@ export const NAV: Group[] = [
       { to: "/v2/relatorio.html", key: "nav.report", icon: Clock },
     ],
   },
-  { id: "Ideias", key: "nav.group.ideas", items: [{ to: "/boards", key: "nav.boards", icon: Shapes }, { to: "/v2/marcas.html", key: "nav.brands", icon: Palette }] },
+  { id: "Ideias", key: "nav.group.ideas", items: [{ to: "/boards", key: "nav.boards", icon: Shapes }, { to: "/v2/marcas.html", key: "nav.brands", icon: Palette }, { to: "/shares", key: "nav.shares", icon: Link2 }] },
   { id: "Equipe", key: "nav.group.team", items: [{ to: "/v2/equipe.html", key: "nav.team", icon: Users }, { to: "/settings", key: "nav.settings", icon: Settings }] },
 ];
 

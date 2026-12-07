@@ -72,7 +72,14 @@ function BoardRoute({ role }: { role: Role }) {
   return <BoardCanvas original={board} role={role} />;
 }
 
-function BoardCanvas({ original, role }: { original: Board; role: Role }) {
+/** Board dentro de um link de compartilhamento (/c/…): só as abas liberadas, sem os botões da equipe. */
+export interface BoardEmbed {
+  modes: Array<"map" | "mood">;
+  onMode?: (m: "map" | "mood") => void;
+  onFocus?: (area: "map" | "mood", id: string, label: string) => void;
+}
+
+export function BoardCanvas({ original, role, embed }: { original: Board; role: Role; embed?: BoardEmbed }) {
   const { t, locale, setLocale } = usePrefs();
   const owner = role === "owner";
   const [params] = useSearchParams();
@@ -93,13 +100,14 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [shareOpen, setShareOpen] = useState(false);
-  const [follow, setFollow] = useState(true);
+  const [follow, setFollow] = useState(!embed);
   const [live, setLive] = useState<Live | null>(null);
   const [view, setView] = useState<View>({ x: 0, y: 0, z: 1 });
   const [tool, setTool] = useState<Tool>("select");
   // ?mode=mood abre direto no moodboard (links da Visão geral)
   const [mode, setMode] = useState<"map" | "mood" | "kanban" | "deck">(() => {
     const m = params.get("mode");
+    if (embed) return embed.modes.includes(m as "map" | "mood") ? (m as "map" | "mood") : embed.modes[0];
     return m === "mood" || m === "kanban" || m === "deck" ? m : "map";
   });
   // Deck view: the deck open on the owner's screen (readers follow it)
@@ -107,6 +115,17 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
   const [moodView, setMoodView] = useState<MoodViewState>({ x: 0, y: 0, z: 1 });
   const moodStage = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  // link de compartilhamento: avisa a aba aberta e o card aberto (para os insights do dono)
+  useEffect(() => {
+    if (embed && (mode === "map" || mode === "mood")) embed.onMode?.(mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+  useEffect(() => {
+    if (!embed || !selected) return;
+    const n = original.nodes.find((x) => x.id === selected);
+    embed.onFocus?.("map", selected, n?.title || selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
   const [linkFrom, setLinkFrom] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const [resize, setResize] = useState<{ id: string; w: number; h: number } | null>(null);
@@ -806,7 +825,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
   const childCount = (nid: string) => board.edges.filter((e) => e.from === nid).length;
 
   return (
-    <div className="fixed inset-0 flex bg-background text-foreground">
+    <div className={cn(embed ? "absolute" : "fixed", "inset-0 flex bg-background text-foreground")}>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         {mode === "map" ? (
           <div
@@ -996,7 +1015,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
 
         {/* Top-left: board name */}
         <div className="absolute top-3 left-3 flex max-w-[calc(100%-15rem)] items-center gap-1 border border-border bg-card/90 p-1 pr-3 backdrop-blur sm:top-4 sm:left-4 sm:max-w-[calc(100%-26rem)] xl:max-w-[calc(100%-36rem)]">
-          {owner ? (
+          {owner && !embed ? (
             <Button asChild variant="ghost" size="icon-sm" aria-label={t("nav.back")}>
               <Link to="/boards">
                 <ArrowLeft />
@@ -1046,7 +1065,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
         {/* Top-right: view + connect */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5 sm:top-4 sm:right-4">
           <div className="flex border border-border bg-card/90 p-0.5 backdrop-blur">
-            {(["map", "mood", "kanban", "deck"] as const).map((m) => (
+            {(embed ? embed.modes : (["map", "mood", "kanban", "deck"] as const)).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -1072,7 +1091,7 @@ function BoardCanvas({ original, role }: { original: Board; role: Role }) {
             {autoplay ? <PlayCircle /> : <Pause />}
           </Button>
           <LangMenu lang={lang} onChange={setLang} busy={translating} />
-          {owner ? (
+          {embed ? null : owner ? (
             <>
               <Button onClick={() => setShareOpen(true)} className="h-9">
                 <Share2 /> <span className="hidden sm:inline">{t("board.share")}</span>

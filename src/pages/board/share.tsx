@@ -1,4 +1,5 @@
-import { Share2 } from "lucide-react";
+import { Link2, Share2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import { CopyField, LanHint, QrBlock } from "@/components/share-dialog";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,11 @@ export function BoardShareDialog({ board, open, onOpenChange }: { board: Board; 
         <QrBlock url={url} caption={t("share.scan")} />
         <CopyField value={url} />
         <LanHint />
+        <Button variant="outline" asChild>
+          <Link to={`/shares?board=${board.id}`}>
+            <Link2 /> {t("nav.shares")}
+          </Link>
+        </Button>
         {"share" in navigator && (
           <Button variant="outline" onClick={() => navigator.share({ title: board.title, url }).catch(() => {})}>
             <Share2 /> {t("share.native")}

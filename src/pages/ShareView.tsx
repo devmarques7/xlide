@@ -1,0 +1,475 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import { Loader2, LogOut, MessageSquare, Pencil, Share2, X } from "lucide-react";
+import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import { LangSwitch } from "@/components/lang-switch";
+import { LogoGlyph } from "@/components/logo";
+import { useBoard } from "@/lib/boards";
+import { usePrefs } from "@/lib/prefs";
+import { shownDeck } from "@/lib/shown";
+import { accessToken, setShareCtx, signInWithGoogle, signOut, supabase } from "@/lib/supabase";
+import { ShareTracker, clickLabel, type ShareArea } from "@/lib/share-track";
+import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { DeckLook } from "@/slides/look";
+import { CanvasPoster, VideoModeCtx } from "@/slides/canvas";
+import { SlideView } from "@/slides/SlideView";
+import { BoardCanvas } from "@/pages/Board";
+import type { TKey } from "@/lib/i18n";
+
+/* Link de compartilhamento do projeto (/c/<id>): o cliente entra com o Google (e o código, se houver) e vê
+   o que o dono liberou — decks, mapa mental, moodboard — com a permissão do link (ver, comentar, editar).
+   Tudo que ele faz vai para os insights do dono (/shares/<id>). */
+
+type Perm = "view" | "comment" | "edit";
+interface Meta { id: string; title: string; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
+interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
+interface Opened {
+  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
+  me: { email: string; name: string | null; guest_id: string | null; team: boolean };
+  reshare_link: string | null;
+  decks: Presentation[];
+  board: Board | null;
+  comments: Comment[];
+}
+
+const mono: CSSProperties = { fontFamily: "var(--font-mono)", fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase" };
+const ss = {
+  get: (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string | null) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* sem storage */ } },
+};
+
+async function call(body: Record<string, unknown>) {
+  const token = accessToken();
+  const r = await fetch("/api/x/share", { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: j };
+}
+
+export default function ShareView() {
+  const { id = "" } = useParams();
+  const [params] = useSearchParams();
+  const { t, locale } = usePrefs();
+  const navigate = useNavigate();
+  const codeKey = `xlide.share.code.${id}`;
+  const refKey = `xlide.share.ref.${id}`;
+  const [meta, setMeta] = useState<Meta | null | "missing">(null);
+  const [session, setSession] = useState<boolean | null>(null);
+  const [code, setCode] = useState(() => ss.get(codeKey) ?? params.get("code") ?? "");
+  const [codeErr, setCodeErr] = useState(false);
+  const [denied, setDenied] = useState<string | null>(null);
+  const [data, setData] = useState<Opened | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const de = params.get("de");
+  useEffect(() => { if (de) ss.set(refKey, de); }, [de, refKey]);
+
+  useEffect(() => {
+    fetch(`/api/x/share?op=meta&id=${encodeURIComponent(id)}`).then(async (r) => setMeta(r.ok || r.status === 410 ? await r.json() : "missing")).catch(() => setMeta("missing"));
+    if (!supabase) return setSession(false);
+    supabase.auth.getSession().then(({ data: d }) => setSession(!!d.session));
+  }, [id]);
+  useEffect(() => { if (meta && meta !== "missing") document.title = meta.title; }, [meta]);
+
+  const open = useCallback(async () => {
+    setBusy(true); setErr(""); setCodeErr(false);
+    const r = await call({ op: "open", id, code, ref: ss.get(refKey) });
+    setBusy(false);
+    if (r.ok) {
+      ss.set(codeKey, code || null);
+      const o = r.data as Opened;
+      setShareCtx({ id, code: code || undefined, permission: o.share.permission, deckIds: o.share.deck_ids, boardId: o.share.board_id });
+      setData(o);
+    } else if (r.data.error === "code") { setCodeErr(!!code); ss.set(codeKey, null); }
+    else if (r.data.error === "email") setDenied(r.data.email || "");
+    else if (r.data.error === "login") setSession(false);
+    else if (r.data.error === "expired" || r.data.error === "revoked") setMeta((m) => (m && m !== "missing" ? { ...m, state: r.data.error } : m));
+    else setErr(t("share.error"));
+  }, [id, code, codeKey, refKey, t]);
+
+  // com sessão (e o código, se pedir), abre sozinho
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!session || !meta || meta === "missing" || meta.state !== "active" || tried.current) return;
+    if (meta.needs_code && !code) return;
+    tried.current = true;
+    void open();
+  }, [session, meta, code, open]);
+
+  const google = async () => {
+    if (meta && meta !== "missing" && meta.needs_code && !code.trim()) return setCodeErr(true);
+    setBusy(true); setErr("");
+    ss.set(codeKey, code.trim() || null);
+    const r = await call({ op: "intent", id, code: code.trim() });
+    if (!r.ok) { setBusy(false); return r.data.error === "code" ? setCodeErr(true) : setErr(t("share.error")); }
+    signInWithGoogle(`/c/${id}`).catch(() => { setBusy(false); setErr(t("share.error")); });
+  };
+
+  if (data) return <Shared data={data} code={code} onLeave={() => navigate(0)} />;
+
+  /* ── portão: link, código, Google ── */
+  const m = meta && meta !== "missing" ? meta : null;
+  const until = m?.expires_at ? new Date(m.expires_at).toLocaleDateString(locale === "pt" ? "pt-BR" : locale, { day: "2-digit", month: "short", year: "numeric" }) : null;
+  return (
+    <div className="grid min-h-dvh place-items-center bg-background p-6 text-foreground">
+      <div className="w-full max-w-md">
+        <div className="mb-10 flex items-center gap-2.5">
+          <LogoGlyph className="size-5" />
+          <span style={mono}>XLIDE</span>
+        </div>
+        {meta === null || session === null ? (
+          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+        ) : !m ? (
+          <p className="text-muted-foreground">{t("share.notFound")}</p>
+        ) : m.state !== "active" ? (
+          <>
+            <h1 className="display text-4xl">{m.title}</h1>
+            <p className="mt-4 text-muted-foreground">{t(m.state === "revoked" ? "share.revoked" : "share.expired")}</p>
+          </>
+        ) : denied !== null ? (
+          <>
+            <h1 className="display text-4xl">{m.title}</h1>
+            <p className="mt-4 text-sm">{t("share.denied", { email: denied })}</p>
+            <Button variant="outline" className="mt-6" onClick={async () => { await signOut(); setDenied(null); setSession(false); tried.current = false; }}>
+              {t("share.switch")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <p style={mono} className="text-muted-foreground">{t("share.kicker")}</p>
+            <h1 className="display mt-3 text-[clamp(2.5rem,9vw,4.5rem)] leading-[0.95]">{m.title}</h1>
+            <div className="mt-8 border-t border-border pt-4">
+              <p style={mono} className="text-muted-foreground">{t("share.includes")}</p>
+              <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                {m.show_deck && <li>{t("share.part.deck")}</li>}
+                {m.show_map && <li>{t("share.part.map")}</li>}
+                {m.show_mood && <li>{t("share.part.mood")}</li>}
+              </ul>
+              <p className="mt-3 text-xs text-muted-foreground">
+                {t(`share.perm.${m.permission}` as TKey)}
+                {until && <> · {t("share.until", { date: until })}</>}
+              </p>
+            </div>
+            {m.needs_code && (
+              <div className="mt-6">
+                <label className="text-xs text-muted-foreground" htmlFor="code">{t("share.code")}</label>
+                <Input id="code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => { setCode(e.target.value); setCodeErr(false); tried.current = false; }} className="mt-1 h-11 font-mono tracking-[0.3em]" />
+                {codeErr && <p className="mt-1 text-xs text-destructive">{t("share.codeWrong")}</p>}
+              </div>
+            )}
+            {session ? (
+              <Button className="mt-6 h-11 w-full" disabled={busy} onClick={() => void open()}>
+                {busy ? <Loader2 className="animate-spin" /> : null} {t("share.kicker")} →
+              </Button>
+            ) : (
+              <>
+                <Button className="mt-6 h-11 w-full" disabled={busy} onClick={() => void google()}>
+                  {busy ? <Loader2 className="animate-spin" /> : <GoogleMark />} {t("share.google")}
+                </Button>
+                <p className="mt-3 text-xs text-muted-foreground">{t("share.loginWhy")}</p>
+              </>
+            )}
+            {err && <p className="mt-3 text-xs text-destructive">{err}</p>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" aria-hidden>
+      <path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3ZM12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Zm-5.6-8a6 6 0 0 1 0-3.9V7.5H3.1a10 10 0 0 0 0 9l3.3-2.5ZM12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.5l3.3 2.6C7.2 7.8 9.4 6 12 6Z" />
+    </svg>
+  );
+}
+
+/* ───────────── o projeto aberto ───────────── */
+function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: () => void }) {
+  const { t, locale } = usePrefs();
+  const navigate = useNavigate();
+  const s = data.share;
+  const perm = s.permission;
+  const tabs = useMemo(() => {
+    const out: ShareArea[] = [];
+    if (s.show_deck && data.decks.length) out.push("deck");
+    if (data.board && s.show_map) out.push("map");
+    if (data.board && s.show_mood) out.push("mood");
+    if (!out.length && perm === "edit" && data.board) out.push("map");
+    return out;
+  }, [s, data, perm]);
+  const [tab, setTab] = useState<ShareArea>(tabs[0] ?? "deck");
+  const [deckIx, setDeckIx] = useState(0);
+  const [panel, setPanel] = useState(false);
+  const [comments, setComments] = useState<Comment[]>(data.comments);
+  const focus = useRef<{ area: string; ref: string; label: string } | null>(null);
+
+  const tracker = useMemo(() => new ShareTracker(s.id, () => ({ token: accessToken(), code: code || undefined })), [s.id, code]);
+  useEffect(() => {
+    tracker.start();
+    return () => tracker.stop();
+  }, [tracker]);
+  useEffect(() => {
+    tracker.setArea(tab);
+    if (tab !== "deck") tracker.setSlide(null);
+  }, [tab, tracker]);
+
+  const deck = shownDeck(data.decks[deckIx]);
+  const full = data.decks[deckIx];
+  const [myLang, setMyLang] = useState<Locale | null>(null);
+  const lang: Locale = myLang ?? (deck?.languages.includes(locale) ? locale : deck?.defaultLanguage) ?? "pt";
+
+  // board: quem edita usa o board vivo (salva pelo link); os outros, o board filtrado do link
+  const live = useBoard(perm === "edit" && data.board ? data.board.id : undefined);
+  const board = useMemo(() => {
+    if (perm === "edit" && live) return live;
+    if (!data.board) return null;
+    const b = normalizeBoard(structuredClone(data.board));
+    layoutBoard(b);
+    return b;
+  }, [data.board, live, perm]);
+
+  const onClick = (e: React.MouseEvent) => {
+    const el = e.target as Element;
+    if (el.closest("[data-share-chrome]")) return;
+    const sec = el.closest("[data-ref]");
+    tracker.click(tab, sec?.getAttribute("data-ref") ?? focus.current?.ref, clickLabel(el), { x: Math.round((e.clientX / innerWidth) * 100), y: Math.round((e.clientY / innerHeight) * 100) });
+  };
+
+  const target = () => {
+    if (tab === "deck") { const c = tracker.currentSlide(); return c ? { area: "deck", ref: c.ref, label: c.label } : { area: "deck", ref: "", label: "" }; }
+    return focus.current?.area === tab ? focus.current : { area: tab, ref: "", label: "" };
+  };
+
+  const copyReshare = async () => {
+    if (!data.reshare_link) return;
+    await navigator.clipboard.writeText(data.reshare_link).catch(() => {});
+    tracker.mark("reshare", tab);
+    tracker.flush();
+    toast.success(t("share.copied"), { description: t("share.reshareHint") });
+  };
+
+  const tabLabel = (a: ShareArea) => t(a === "deck" ? "share.part.deck" : a === "map" ? "share.part.map" : "share.part.mood");
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <header data-share-chrome className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
+        <span aria-hidden className="size-2.5 shrink-0 bg-foreground" />
+        <span className="min-w-0 truncate text-sm font-medium">{s.title}</span>
+        {tabs.length > 1 && (
+          <nav className="ml-2 flex border border-border p-0.5">
+            {tabs.map((a) => (
+              <button key={a} type="button" onClick={() => setTab(a)} className={cn("label-xs h-8 px-2.5", tab === a ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>
+                {tabLabel(a)}
+              </button>
+            ))}
+          </nav>
+        )}
+        <div className="ml-auto flex items-center gap-1.5">
+          {tab === "deck" && deck && <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} className="hidden sm:flex" />}
+          {perm === "edit" && tab === "deck" && full && (
+            <Button variant="outline" className="h-9" onClick={() => { tracker.mark("edit_open", "deck", tx(full.title, lang, full.defaultLanguage)); tracker.flush(); navigate(`/p/${full.id}`); }}>
+              <Pencil /> <span className="hidden sm:inline">{t("share.edit")}</span>
+            </Button>
+          )}
+          {perm !== "view" && (
+            <Button variant={panel ? "default" : "outline"} className="h-9" onClick={() => setPanel((p) => !p)}>
+              <MessageSquare /> <span className="hidden sm:inline">{t("share.comments")}</span>
+              {comments.length > 0 && <span className="font-mono text-xs">{comments.length}</span>}
+            </Button>
+          )}
+          {data.reshare_link && (
+            <Button variant="outline" className="h-9" onClick={() => void copyReshare()} title={t("share.reshareHint")}>
+              <Share2 /> <span className="hidden sm:inline">{t("share.reshare")}</span>
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" className="size-9" title={`${data.me.email} · ${t("share.signOut")}`} onClick={async () => { tracker.stop(); setShareCtx(null); await signOut(); onLeave(); }}>
+            <LogOut />
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1" onClickCapture={onClick}>
+          {tab === "deck" && deck && (
+            <DeckScroll
+              deck={deck}
+              full={full}
+              decks={data.decks}
+              deckIx={deckIx}
+              setDeckIx={(i) => { tracker.setSlide(null); setDeckIx(i); }}
+              lang={lang}
+              canComment={perm !== "view"}
+              onSlide={(ref, label) => tracker.setSlide(ref, label)}
+              onComment={(ref, label) => { tracker.setSlide(ref, label); setPanel(true); }}
+            />
+          )}
+          {(tab === "map" || tab === "mood") && board && (
+            <BoardCanvas
+              key={tab}
+              original={board}
+              role={perm === "edit" ? "owner" : "viewer"}
+              embed={{
+                modes: [tab],
+                onFocus: (area, ref, label) => { focus.current = { area, ref, label }; tracker.open(area, ref, label); },
+              }}
+            />
+          )}
+        </div>
+        {panel && perm !== "view" && (
+          <CommentsPanel
+            shareId={s.id}
+            code={code}
+            comments={comments}
+            target={target}
+            onAdd={(c) => setComments((x) => [...x, c])}
+            onClose={() => setPanel(false)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function slideName(s: Slide, i: number, lang: Locale, fb: Locale) {
+  return tx(s.title, lang, fb) || tx(s.eyebrow, lang, fb) || `Slide ${i + 1}`;
+}
+
+function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, onSlide, onComment }: {
+  deck: Presentation; full: Presentation; decks: Presentation[]; deckIx: number; setDeckIx: (i: number) => void; lang: Locale; canComment: boolean;
+  onSlide: (ref: string, label: string) => void; onComment: (ref: string, label: string) => void;
+}) {
+  const { t } = usePrefs();
+  const root = useRef<HTMLDivElement>(null);
+  const fb = deck.defaultLanguage;
+  const onSlideRef = useRef(onSlide);
+  onSlideRef.current = onSlide;
+  const narrow = typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px), (max-aspect-ratio: 9/10)").matches;
+  // o slide que mais aparece na tela é o "atual"
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const ratios = new Map<Element, number>();
+    let cur: Element | null = null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((e) => ratios.set(e.target, e.intersectionRatio));
+        let best: Element | null = null, max = 0.3;
+        ratios.forEach((r, k) => { if (r > max) { max = r; best = k; } });
+        if (best && best !== cur) {
+          cur = best;
+          const b = best as HTMLElement;
+          onSlideRef.current(b.dataset.ref!, b.dataset.label!);
+        }
+      },
+      { root: el, threshold: [0, 0.25, 0.5, 0.75, 1] },
+    );
+    el.querySelectorAll("[data-ref]").forEach((s) => io.observe(s));
+    return () => io.disconnect();
+  }, [deck]);
+
+  return (
+    <div ref={root} className="absolute inset-0 overflow-y-auto">
+      {decks.length > 1 && (
+        <div data-share-chrome className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-3 py-2 backdrop-blur sm:px-5">
+          {decks.map((d, i) => (
+            <button key={d.id} type="button" onClick={() => setDeckIx(i)} className={cn("label-xs h-8 shrink-0 border px-3", i === deckIx ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
+              {tx(d.title, lang, d.defaultLanguage)}
+            </button>
+          ))}
+        </div>
+      )}
+      {deck.slides.map((s, i) => {
+        const n = full.slides.findIndex((x) => x.id === s.id);
+        const ref = `${full.id}:${n}`;
+        const label = slideName(s, n, lang, fb);
+        const flow = narrow && s.layout === "art" && s.canvas;
+        return (
+          <section key={s.id} data-ref={ref} data-label={label} className="border-t border-border pt-3 first:border-t-0">
+            <div className="flex items-end gap-4 px-3 pb-2 sm:px-6">
+              <span style={mono} className="pb-1 text-muted-foreground">{String(i + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}</span>
+              <h2 className="ml-auto truncate text-right text-lg font-light">— {label}</h2>
+              {canComment && (
+                <button data-share-chrome type="button" onClick={() => onComment(ref, label)} className="label-xs flex h-8 shrink-0 items-center gap-1.5 border border-border px-2 text-muted-foreground hover:text-foreground">
+                  <MessageSquare className="size-3.5" /> {t("share.commentSlide")}
+                </button>
+              )}
+            </div>
+            <div className={narrow ? "" : "px-3 pb-6 sm:px-6"}>
+              {flow ? (
+                <VideoModeCtx.Provider value="play">
+                  <CanvasPoster canvas={s.canvas!} lang={lang} fallback={fb} height="max(420px, calc(100svh - 140px))" />
+                </VideoModeCtx.Provider>
+              ) : (
+                <div className="relative mx-auto overflow-hidden" style={narrow ? { width: "100%", height: "calc(100svh - 140px)", minHeight: 420 } : { width: "min(100%, calc((100svh - 170px) * 16 / 9))", aspectRatio: "16 / 9" }}>
+                  <DeckLook deck={deck} lang={lang}>
+                    <SlideView slide={s} lang={lang} fallback={fb} live animate />
+                  </DeckLook>
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function CommentsPanel({ shareId, code, comments, target, onAdd, onClose }: {
+  shareId: string; code: string; comments: Comment[]; target: () => { area: string; ref: string; label: string }; onAdd: (c: Comment) => void; onClose: () => void;
+}) {
+  const { t } = usePrefs();
+  const [body, setBody] = useState("");
+  const [general, setGeneral] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const tg = target();
+  const about = !general && tg.label ? tg : null;
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => end.current?.scrollIntoView(), [comments.length]);
+  const send = async () => {
+    const text = body.trim();
+    if (!text) return;
+    setBusy(true);
+    const r = await call({ op: "comment", id: shareId, code, body: text, area: about?.area ?? tg.area, ref: about?.ref ?? null, label: about?.label ?? null });
+    setBusy(false);
+    if (!r.ok) return toast.error(t("share.error"));
+    onAdd(r.data as Comment);
+    setBody("");
+  };
+  return (
+    <aside data-share-chrome className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-background sm:static sm:z-auto sm:w-[360px]">
+      <div className="flex h-12 items-center border-b border-border px-4">
+        <span className="text-sm font-medium">{t("share.comments")}</span>
+        <Button variant="ghost" size="icon" className="ml-auto size-8" onClick={onClose} aria-label="×"><X /></Button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {comments.length === 0 && <p className="text-sm text-muted-foreground">{t("share.noComments")}</p>}
+        {comments.map((c) => (
+          <div key={c.id} className="border-b border-border pb-3">
+            <p className="text-xs text-muted-foreground">{c.author_name || c.author_email} · {new Date(c.created_at).toLocaleString()}</p>
+            {c.label && <p style={mono} className="mt-1 text-muted-foreground">{c.label}</p>}
+            <p className="mt-1 whitespace-pre-wrap text-sm">{c.body}</p>
+          </div>
+        ))}
+        <div ref={end} />
+      </div>
+      <div className="border-t border-border p-4">
+        <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="truncate">{t("share.commentOn", { label: about?.label || t("share.general") })}</span>
+          {tg.label && (
+            <button type="button" className="ml-auto shrink-0 underline" onClick={() => setGeneral((g) => !g)}>
+              {general ? tg.label.slice(0, 24) : t("share.general")}
+            </button>
+          )}
+        </div>
+        <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("share.commentPh")} rows={3} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); }} />
+        <Button className="mt-2 w-full" disabled={busy || !body.trim()} onClick={() => void send()}>
+          {busy && <Loader2 className="animate-spin" />} {t("share.send")}
+        </Button>
+      </div>
+    </aside>
+  );
+}

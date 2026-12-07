@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { isUnlocked } from "@/lib/auth";
-import { ensureMember, supabaseEnabled } from "@/lib/supabase";
+import { ensureMember, shareAllows, supabaseEnabled } from "@/lib/supabase";
 import { PrefsProvider } from "@/lib/prefs";
 import { syncBoards } from "@/lib/boards";
 import { syncFromServer } from "@/lib/store";
@@ -25,6 +25,8 @@ import Print from "@/pages/Print";
 import Remote from "@/pages/Remote";
 import Viewer from "@/pages/Viewer";
 import Site from "@/pages/Site";
+import ShareView from "@/pages/ShareView";
+import Shares, { ShareInsights } from "@/pages/Shares";
 
 /** O XLIDE abre na Visão geral (/v2/inicio.html). Sem o Supabase (modo local), "/" segue sendo o painel de slides. */
 function Home() {
@@ -49,11 +51,14 @@ let memberCheck: Promise<boolean> | null = null;
 function RequireCode({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const [member, setMember] = useState(true);
+  // cliente com link de edição (/c/…): abre só o deck ou o board do link, no editor
+  const viaShare = shareAllows(loc.pathname);
   useEffect(() => {
-    if (!supabaseEnabled || !isUnlocked()) return;
+    if (!supabaseEnabled || !isUnlocked() || viaShare) return;
     memberCheck ??= ensureMember().catch(() => true); // sem rede: deixa abrir com a cópia local
     void memberCheck.then(setMember);
-  }, []);
+  }, [viaShare]);
+  if (viaShare && isUnlocked()) return children;
   if (!isUnlocked() || !member) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />;
   return children;
 }
@@ -83,6 +88,8 @@ export default function App() {
           <Route path="/p/:id" element={<RequireCode><Editor /></RequireCode>} />
           <Route path="/present/:id" element={<RequireCode><Present /></RequireCode>} />
           <Route path="/audit" element={<RequireCode><Audit /></RequireCode>} />
+          <Route path="/shares" element={<RequireCode><Shares /></RequireCode>} />
+          <Route path="/shares/:id" element={<RequireCode><ShareInsights /></RequireCode>} />
           <Route path="/settings" element={<RequireCode><Settings /></RequireCode>} />
           <Route path="/music" element={<RequireCode><Music /></RequireCode>} />
           <Route path="/play/:id" element={<RequireCode><Play /></RequireCode>} />
@@ -93,6 +100,7 @@ export default function App() {
           {/* Audience view is public: shared by link / QR. */}
           <Route path="/board/:id" element={<BoardViewPage />} />
           <Route path="/view/:id" element={<Viewer />} />
+          <Route path="/c/:id" element={<ShareView />} />
           {/* Public site: the deck as a responsive page + PDF download. */}
           <Route path="/s/:id" element={<Site />} />
           <Route path="/s/:id/pdf" element={<Print site />} />

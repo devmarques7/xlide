@@ -103,4 +103,14 @@ export async function userFromToken(token) {
   const u = await res.json().catch(() => null);
   return u?.id || null;
 }
+/** O usuário do token (id, e-mail, nome, foto) ou null: para convidados de links de compartilhamento. */
+export async function authUser(token) {
+  if (!hasSupabase || !token) return null;
+  const res = await fetch(`${URL_}/auth/v1/user`, { headers: { apikey: KEY, Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const u = await res.json().catch(() => null);
+  if (!u?.id || !u.email) return null;
+  const m = u.user_metadata || {};
+  return { id: u.id, email: String(u.email).toLowerCase(), name: m.full_name || m.name || null, avatar_url: m.avatar_url || m.picture || null };
+}
 export { rest };

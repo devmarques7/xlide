@@ -25,12 +25,47 @@ export function hasStoredSession(): boolean {
   return !!s?.access_token && (!s.expires_at || s.expires_at * 1000 > Date.now() - 60_000 || !!s.refresh_token);
 }
 
+/* Link de compartilhamento aberto (/c/<id>): com permissão de editar, o cliente grava os decks e o board do link.
+   Fica na aba (sessionStorage) e vai nos cabeçalhos x-xlide-share e x-xlide-share-code. */
+export interface ShareCtx { id: string; code?: string; permission: "view" | "comment" | "edit"; deckIds: string[]; boardId: string | null }
+const SHARE_KEY = "xlide.share";
+export function shareCtx(): ShareCtx | null {
+  try {
+    const raw = sessionStorage.getItem(SHARE_KEY);
+    return raw ? (JSON.parse(raw) as ShareCtx) : null;
+  } catch {
+    return null;
+  }
+}
+export function setShareCtx(c: ShareCtx | null) {
+  try {
+    if (c) sessionStorage.setItem(SHARE_KEY, JSON.stringify(c));
+    else sessionStorage.removeItem(SHARE_KEY);
+  } catch {
+    /* sem storage */
+  }
+}
+/** A rota pode abrir pelo link de edição? (/p/<deck do link> ou /b/<board do link>) */
+export function shareAllows(path: string): boolean {
+  const c = shareCtx();
+  if (!c || c.permission !== "edit") return false;
+  const m = /^\/(p|b)\/([^/?#]+)/.exec(path);
+  return !!m && (m[1] === "p" ? c.deckIds.includes(m[2]) : c.boardId === m[2]);
+}
+/** O token da sessão (convidado ou equipe). */
+export const accessToken = () => storedSession()?.access_token ?? null;
+
 /** fetch para a API do XLIDE levando a sessão (com o Supabase, decks, boards e imagens só abrem para a equipe). */
 export function apiFetch(input: string, init: RequestInit = {}) {
   const token = storedSession()?.access_token;
-  if (!token) return fetch(input, init);
+  const share = shareCtx();
+  if (!token && !share) return fetch(input, init);
   const headers = new Headers(init.headers);
-  if (!headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
+  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
+  if (share?.permission === "edit" && /^\/api\/(presentations|boards)\//.test(input)) {
+    headers.set("x-xlide-share", share.id);
+    if (share.code) headers.set("x-xlide-share-code", share.code);
+  }
   return fetch(input, { ...init, headers });
 }
 
