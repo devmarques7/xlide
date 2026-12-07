@@ -1,7 +1,7 @@
 // Board previews as SVG (the server turns them into PNG for the MCP). Pure
 // functions: no DOM. Mirrors the app's look closely enough for an AI (or a
 // person) to judge layout, order and density at a glance.
-import { estimateH, NODE_W, outline, parseVideo } from "./board.js";
+import { estimateH, galleryCols, NODE_W, outline, parseVideo } from "./board.js";
 import { luminance, parseWeights, WEIGHT_NAMES } from "./brand.js";
 
 const INK = "#161615";
@@ -278,6 +278,22 @@ function moodItem(it, accent, images) {
         for (let i = 2; i + 1 < p.length; i += 2) d += ` L${x + p[i] * sx},${y + p[i + 1] * sy}`;
         parts.push(`<path d="${d}" fill="none" stroke="${it.color ?? INK}" stroke-width="${it.stroke ?? 4}" stroke-linecap="round" stroke-linejoin="round"/>`);
       }
+      break;
+    }
+    case "gallery": {
+      const dark = it.bg && it.bg.toLowerCase() !== "#ffffff" && parseInt(it.bg.slice(1, 3), 16) < 90;
+      const ink = dark ? "#f1eee8" : INK, muted = dark ? "#c9c5bd" : MUTED;
+      parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${it.bg ?? "#ffffff"}" stroke="${dark ? it.bg : "#d9d4cb"}" stroke-width="2"/>`);
+      parts.push(textBlock(x + 28, y + 24, wrap(it.title ?? "", w - 56, 26, 1), 26, ink, 600).svg);
+      parts.push(textBlock(x + 28, y + 72, wrap(it.text ?? "", w - 56, 15, 4), 15, muted).svg);
+      const n = Math.max(1, it.count ?? 4), cols = galleryCols(n), rows = Math.ceil(n / cols), gap = 16;
+      const top = y + 176, areaH = h - 176 - 72, cw = (w - 56 - gap * (cols - 1)) / cols, ch = (areaH - gap * (rows - 1)) / rows;
+      for (let k = 0; k < n; k++) {
+        const cx = x + 28 + (k % cols) * (cw + gap), cy = top + Math.floor(k / cols) * (ch + gap);
+        const src = it.images?.[k] ? images.get(it.images[k]) : null;
+        parts.push(src ? `<image href="${src}" x="${cx}" y="${cy}" width="${cw}" height="${ch}" preserveAspectRatio="xMidYMid slice"/>` : `<rect x="${cx}" y="${cy}" width="${cw}" height="${ch}" fill="${dark ? "#2c2e30" : "#f1eee8"}" stroke="${dark ? "#3a3c3e" : "#d9d4cb"}"/>`);
+      }
+      parts.push(textBlock(x + 28, y + h - 52, wrap(`Visão: ${it.caption || "________________________"}`, w - 56, 15, 1), 15, muted).svg);
       break;
     }
     case "shape": {

@@ -15,7 +15,7 @@ const FONTS = [
 
 /** Moodboard images inlined as data URIs (resvg does not fetch). */
 async function loadImages(board, origin) {
-  const srcs = [...new Set((board.mood?.items ?? []).filter((i) => i.type === "image" && i.src).map((i) => i.src))].slice(0, 30);
+  const srcs = [...new Set((board.mood?.items ?? []).flatMap((i) => (i.type === "image" && i.src ? [i.src] : i.type === "gallery" ? i.images ?? [] : [])))].slice(0, 60);
   const out = new Map();
   await Promise.all(
     srcs.map(async (src) => {

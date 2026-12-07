@@ -42,7 +42,7 @@ export interface BoardEdge {
   label?: string;
 }
 
-export type MoodType = "image" | "note" | "todo" | "color" | "link" | "video" | "text" | "draw" | "shape" | "type" | "divider";
+export type MoodType = "image" | "note" | "todo" | "color" | "link" | "video" | "text" | "draw" | "shape" | "type" | "divider" | "gallery";
 export type ShapeKind = "rect" | "ellipse" | "triangle" | "line" | "arrow";
 
 /** A moodboard item. Drawings and lines keep their points in a viewBox (vw × vh) scaled to the item box. */
@@ -90,6 +90,9 @@ export interface MoodItem {
   upper?: boolean;
   /** text items: every line after the first is a clickable image search. */
   search?: boolean;
+  /** gallery items: image URLs in slot order, and how many slots. */
+  images?: string[];
+  count?: number;
   /** color items: "dot" = round swatch with name + hex underneath. */
   style?: "card" | "dot";
   /** Tag for a set of items (brand_sheet uses "brand"). */
@@ -146,6 +149,8 @@ export function updateNode(board: Board, id: string, patch: Partial<BoardNode>):
 export function removeItems(board: Board, nodeIds?: string[], edgeIds?: string[]): void;
 export function outline(board: Board): { stages: { stage: BoardNode; items: BoardNode[] }[]; loose: BoardNode[] };
 export const MOOD_TYPES: MoodType[];
+export const GALLERY_COUNTS: number[];
+export function galleryCols(n: number): number;
 export const SHAPES: ShapeKind[];
 export function cleanMoodItem(raw: unknown): MoodItem;
 export function addMoodItems(board: Board, list: unknown[]): MoodItem[];

@@ -90,12 +90,19 @@ export function parseVideo(url) {
 
 /* ───────── moodboard (free canvas, Milanote-style) ───────── */
 
-export const MOOD_TYPES = ["image", "note", "todo", "color", "link", "video", "text", "draw", "shape", "type", "divider"];
+export const MOOD_TYPES = ["image", "note", "todo", "color", "link", "video", "text", "draw", "shape", "type", "divider", "gallery"];
+/** How many images a gallery block can hold. */
+export const GALLERY_COUNTS = [2, 3, 4, 6, 8, 10, 12];
 export const SHAPES = ["rect", "ellipse", "triangle", "line", "arrow"];
 const MOOD_SIZE = {
   image: [280, 210], note: [260, 140], todo: [280, 150], color: [170, 190], link: [280, 120],
-  video: [200, 356], text: [240, 60], draw: [200, 200], shape: [160, 120], type: [560, 340], divider: [800, 40],
+  video: [200, 356], text: [240, 60], draw: [200, 200], shape: [160, 120], type: [560, 340], divider: [800, 40], gallery: [560, 640],
 };
+
+/** Columns for a gallery block of n slots (2 → 2, 3 → 3, 4 → 2×2, 6 → 3×2, 8 → 4×2, 10 → 5×2, 12 → 4×3). */
+export function galleryCols(n) {
+  return n <= 2 ? 2 : n === 3 ? 3 : n === 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 4;
+}
 
 export function cleanMoodItem(raw) {
   const type = MOOD_TYPES.includes(raw?.type) ? raw.type : "note";
@@ -135,6 +142,14 @@ export function cleanMoodItem(raw) {
   if (["left", "center", "right"].includes(raw?.align)) it.align = raw.align;
   if (raw?.upper) it.upper = true;
   if (raw?.search) it.search = true;
+  if (type === "gallery") {
+    // A block of image slots: title, keywords (text), vision (caption), up to 12 images.
+    const imgs = Array.isArray(raw?.images) ? raw.images : [];
+    it.images = imgs.map((u) => str(u, 3_000_000)).filter((u) => u && (/^https?:\/\//.test(u) || u.startsWith("/api/") || u.startsWith("data:image/"))).slice(0, 12);
+    const c = num(raw?.count);
+    it.count = Math.max(1, Math.min(12, Math.round(c ?? 4)));
+    if (it.images.length > it.count) it.count = it.images.length;
+  }
   if (type === "color" && (raw?.style === "dot" || raw?.style === "card")) it.style = raw.style;
   const group = str(raw?.group, 40);
   if (group) it.group = group;
@@ -625,7 +640,8 @@ const TOOLS = [
       "Add items to the board's moodboard: a free white canvas (like Milanote) next to the mind map. Types: image (src = https image URL, caption), " +
       "note (text), todo (title + items), color (color hex + name), link (url + title + text), video (video = Instagram/YouTube/TikTok/mp4 link), " +
       "text (a free label), shape (shape: rect|ellipse|triangle|line|arrow, color, fill), " +
-      "type (a typography specimen: font + weights + color, name = its role), divider (a rule with a small caps label in text). " +
+      "type (a typography specimen: font + weights + color, name = its role), divider (a rule with a small caps label in text), " +
+      "gallery (a block of image slots for a moodboard section: title, text = keywords, caption = the vision in one line, count = how many slots 2–12, images = image URLs; the person imports or drops images into it; read it back with read_moodboard). " +
       "Brand typography on text items: font (any Google Fonts or Fontshare family, e.g. 'Space Grotesk', 'Satoshi'), weight (100–900), fontSize (px), " +
       "color, bg (a coloured ground: the item becomes a tile, e.g. a colour application), align, upper, tracking (em). color items take style: dot for round swatches. " +
       "For a whole brand board in one call use brand_sheet. Without x/y the items are arranged in a masonry grid.",
@@ -641,6 +657,8 @@ const TOOLS = [
               type: { type: "string", enum: MOOD_TYPES.filter((t) => t !== "draw") },
               src: { type: "string" }, caption: { type: "string" }, text: { type: "string" }, title: { type: "string" },
               items: { type: "array", items: { type: "string" } }, color: { type: "string" }, name: { type: "string" },
+              images: { type: "array", items: { type: "string" }, description: "gallery items: image URLs in slot order." },
+              count: { type: "number", description: "gallery items: number of image slots (2–12)." },
               url: { type: "string" }, video: { type: "string" }, poster: { type: "string" }, shape: { type: "string", enum: SHAPES },
               fill: { type: "string" }, size: { type: "string", enum: ["sm", "md", "lg", "xl"] },
               font: { type: "string", description: "Font family from Google Fonts or Fontshare (text and type items)." },
@@ -752,6 +770,22 @@ const TOOLS = [
       },
       required: ["board_id", "strokes"],
     },
+  },
+  {
+    name: "read_moodboard",
+    description:
+      "Read the moodboard's gallery blocks with their images, to analyse them: for each block its title, keywords, vision line and images (returned as real images you can see, labelled with the block they belong to). " +
+      "Use it when the person asks to analyse the references (content, light, typography, colour, mood). Filter by block (title or id) to look at one section.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        board_id: { type: "string" },
+        block: { type: "string", description: "Optional: part of a block title (e.g. 'batalha') or its id." },
+        max_images: { type: "number", description: "Images to return (default 12, max 24). The rest are listed as links." },
+      },
+      required: ["board_id"],
+    },
+    annotations: { readOnlyHint: true },
   },
   {
     name: "preview_board",
@@ -929,6 +963,50 @@ async function callTool(name, args, store, origin, ctx = {}) {
       const added = addMoodItems(b, items);
       await save(b);
       return { added: added.map((i) => i.id) };
+    }
+    case "read_moodboard": {
+      const b = await load();
+      const q = String(args?.block ?? "").trim().toLowerCase();
+      const blocks = (b.mood?.items ?? [])
+        .filter((i) => i.type === "gallery")
+        .filter((i) => !q || i.id === q || String(i.title ?? "").toLowerCase().includes(q))
+        .sort((a, c) => a.y - c.y || a.x - c.x);
+      const max = Math.max(1, Math.min(24, Number(args?.max_images) || 12));
+      const abs = (u) => (u.startsWith("/") ? origin + u : u);
+      const content = [];
+      let sent = 0;
+      const summary = [];
+      for (const g of blocks) {
+        const imgs = g.images ?? [];
+        summary.push({ id: g.id, title: g.title ?? "", keywords: g.text ?? "", vision: g.caption ?? "", slots: g.count ?? imgs.length, filled: imgs.length, images: imgs.map((u) => (u.startsWith("data:") ? "(embedded image)" : abs(u))) });
+        for (let k = 0; k < imgs.length && sent < max; k++) {
+          const src = imgs[k];
+          try {
+            let data, mime;
+            if (src.startsWith("data:image/")) {
+              mime = src.slice(5, src.indexOf(";"));
+              data = src.slice(src.indexOf(",") + 1);
+            } else {
+              const ctl = new AbortController();
+              const timer = setTimeout(() => ctl.abort(), 8000);
+              const res = await fetch(abs(src), { signal: ctl.signal });
+              clearTimeout(timer);
+              mime = (res.headers.get("content-type") ?? "").split(";")[0];
+              if (!res.ok || !/^image\/(png|jpe?g|webp|gif)$/.test(mime)) continue;
+              const buf = Buffer.from(await res.arrayBuffer());
+              if (buf.length > 3_500_000) continue;
+              data = buf.toString("base64");
+            }
+            content.push({ type: "text", text: `Block "${g.title ?? g.id}" · image ${k + 1} of ${imgs.length}` });
+            content.push({ type: "image", data, mimeType: mime });
+            sent++;
+          } catch {
+            /* unreachable image: still listed in the summary */
+          }
+        }
+      }
+      const meta = { board_id: b.id, blocks: summary, images_returned: sent, note: blocks.length ? undefined : "No gallery blocks matched." };
+      return { __content: [{ type: "text", text: JSON.stringify(meta) }, ...content], ...meta };
     }
     case "preview_board": {
       if (!ctx.renderPreview) throw new Error("Preview is not available on this server.");

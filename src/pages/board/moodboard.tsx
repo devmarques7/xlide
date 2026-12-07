@@ -3,8 +3,9 @@ import {
   Palette, Pencil, Plus, Redo2, SendToBack, Slash, Square, StickyNote, Trash2, Triangle, Type, Undo2, Video,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { newId, parseVideo } from "../../../shared/board.js";
+import { GALLERY_COUNTS, galleryCols, newId, parseVideo } from "../../../shared/board.js";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { BoardNode } from "@/lib/boards";
 import { fontStack, useBrandFonts } from "@/lib/brand-fonts";
@@ -227,8 +228,8 @@ export function Moodboard({ items, original, accent, readOnly: viewerOnly, view,
   /* ───── adding things ───── */
   const place = (it: Partial<MoodItem> & { type: MoodType }, at?: [number, number]) => {
     const [cx, cy] = at ?? center();
-    const w = it.w ?? { image: 280, note: 260, todo: 280, color: 170, link: 280, video: 200, text: 260, draw: 200, shape: 160, type: 560, divider: 800 }[it.type];
-    const h = it.h ?? { image: 210, note: 150, todo: 160, color: 190, link: 120, video: 356, text: 60, draw: 200, shape: 120, type: 340, divider: 40 }[it.type];
+    const w = it.w ?? { image: 280, note: 260, todo: 280, color: 170, link: 280, video: 200, text: 260, draw: 200, shape: 160, type: 560, divider: 800, gallery: 560 }[it.type];
+    const h = it.h ?? { image: 210, note: 150, todo: 160, color: 190, link: 120, video: 356, text: 60, draw: 200, shape: 120, type: 340, divider: 40, gallery: 640 }[it.type];
     const item = { id: newId("m_"), x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h, ...it } as MoodItem;
     commit((list) => [...list, item]);
     setSelected([item.id]);
@@ -839,6 +840,7 @@ export function Moodboard({ items, original, accent, readOnly: viewerOnly, view,
                 <DropdownMenuItem onSelect={() => setEditing(place({ type: "todo", title: t("mood.todoTitle"), items: [] }).id)}><ListTodo /> {t("mood.add.todo")}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setEditing(place({ type: "color", color: accent, name: "" }).id)}><Palette /> {t("mood.add.color")}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setEditing(place({ type: "link", url: "", title: "" }).id)}><Link2 /> {t("mood.add.link")}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEditing(place({ type: "gallery", title: "", text: "", count: 4, images: [] }).id)}><ImagePlus /> {t("mood.add.gallery")}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setEditing(place({ type: "video", video: "", caption: "" }).id)}><Video /> {t("mood.add.video")}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setEditing(place({ type: "text", text: "", size: "lg", color: INK }).id)}><Type /> {t("mood.add.text")}</DropdownMenuItem>
               </DropdownMenuContent>
@@ -924,6 +926,8 @@ function ItemView({ item: it, source, box: b, accent, editing, readOnly, onEdit,
   );
 
   switch (it.type) {
+    case "gallery":
+      return <GalleryBlock item={it} source={source} readOnly={readOnly} editing={editing} onEdit={onEdit} onDoneEditing={onDoneEditing} />;
     case "image":
       return (
         <div className={cn(card, "flex flex-col")}>
@@ -1313,6 +1317,173 @@ function SearchList({ text, style, bg }: { text: string; style: CSSProperties; b
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * A moodboard section with image slots (gallery item): title, keywords, a grid of
+ * 2–12 slots, and the vision line. Import several images at once or drop them in;
+ * a click opens the image large (arrows / Esc). Double click edits the texts.
+ */
+function GalleryBlock({ item: it, source, readOnly, editing, onEdit, onDoneEditing }: {
+  item: MoodItem;
+  source: MoodItem;
+  readOnly: boolean;
+  editing: boolean;
+  onEdit: (p: Partial<MoodItem>) => void;
+  onDoneEditing: () => void;
+}) {
+  const { t } = usePrefs();
+  const file = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(0);
+  const [open, setOpen] = useState<number | null>(null);
+  const [over, setOver] = useState(false);
+  const imgs = it.images ?? [];
+  const n = Math.max(1, it.count ?? 4);
+  const cols = galleryCols(n), rows = Math.ceil(n / cols);
+  const dark = !!it.bg && luminance(it.bg) < 0.3;
+  const ink = dark ? "#f1eee8" : "#1b1c1d", muted = dark ? "#c9c5bd" : "#5f5d59";
+  const stop = { onPointerDown: (e: RPointerEvent) => e.stopPropagation() };
+
+  const addFiles = async (files: File[]) => {
+    const list = files.filter((f) => f.type.startsWith("image/")).slice(0, 12 - imgs.length);
+    if (!list.length) return;
+    setBusy(list.length);
+    const urls: string[] = [];
+    for (const f of list) {
+      try {
+        urls.push((await uploadImage(f)).url);
+      } catch {
+        /* skip the one that failed */
+      }
+      setBusy((b) => b - 1);
+    }
+    const images = [...imgs, ...urls].slice(0, 12);
+    const count = Math.max(n, GALLERY_COUNTS.find((c) => c >= images.length) ?? 12);
+    onEdit({ images, count });
+  };
+  const remove = (k: number) => onEdit({ images: imgs.filter((_, i) => i !== k) });
+
+  return (
+    <div
+      className={cn("relative flex size-full flex-col border-2", over && "outline-2 outline-offset-2")}
+      style={{ background: it.bg ?? "#ffffff", borderColor: dark ? it.bg : "#d9d4cb", color: ink, padding: 28, outlineColor: "#b8835a" }}
+      onDragOver={(e) => {
+        if (readOnly || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        if (readOnly || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOver(false);
+        void addFiles([...e.dataTransfer.files]);
+      }}
+    >
+      {editing ? (
+        <div {...stop} className="flex flex-col gap-2">
+          <input autoFocus defaultValue={source.title ?? ""} placeholder={t("board.field.title")} onBlur={(e) => onEdit({ title: e.target.value })} className="bg-transparent text-[26px] font-bold outline-none" style={{ fontFamily: "Archivo, sans-serif" }} />
+          <textarea defaultValue={source.text ?? ""} placeholder={t("mood.galleryKeywords")} onBlur={(e) => onEdit({ text: e.target.value })} className="h-16 resize-none bg-transparent text-[15px] outline-none" style={{ color: muted }} />
+          <input defaultValue={source.caption ?? ""} placeholder={t("mood.galleryVision")} onBlur={(e) => { onEdit({ caption: e.target.value }); onDoneEditing(); }} className="bg-transparent text-[15px] outline-none" style={{ color: muted }} />
+        </div>
+      ) : (
+        <>
+          <p className="text-[26px] leading-tight font-bold" style={{ fontFamily: "Archivo, sans-serif" }}>{it.title}</p>
+          <p className="mt-2 line-clamp-4 text-[15px] leading-snug" style={{ color: muted }}>{it.text}</p>
+        </>
+      )}
+
+      {!readOnly && !editing && (
+        <div {...stop} className="mt-3 flex flex-wrap items-center gap-1 text-[12px]" style={{ color: muted }}>
+          <span className="mr-1">{t("mood.gallerySlots")}</span>
+          {GALLERY_COUNTS.map((c) => (
+            <button key={c} type="button" onClick={() => onEdit({ count: Math.max(c, imgs.length) })} className={cn("h-7 min-w-7 border px-1.5", c === n ? "font-semibold" : "opacity-70 hover:opacity-100")} style={{ borderColor: c === n ? ink : "transparent" }}>
+              {c}
+            </button>
+          ))}
+          <span className="flex-1" />
+          <button type="button" onClick={() => file.current?.click()} className="flex h-7 items-center gap-1.5 border px-2 hover:opacity-80" style={{ borderColor: muted }}>
+            <ImagePlus className="size-3.5" /> {busy ? t("mood.galleryUploading").replace("{n}", String(busy)) : t("mood.galleryImport")}
+          </button>
+          <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+        </div>
+      )}
+
+      <div className="mt-3 grid min-h-0 flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+        {Array.from({ length: n }, (_, k) => {
+          const src = imgs[k];
+          return src ? (
+            <div key={k} className="group/g relative min-h-0 overflow-hidden" {...stop}>
+              <button type="button" onClick={() => setOpen(k)} className="block size-full cursor-zoom-in" title={t("mood.galleryOpen")}>
+                <img src={src} alt="" draggable={false} className="size-full object-cover" />
+              </button>
+              {!readOnly && (
+                <button type="button" onClick={() => remove(k)} className="absolute top-1 right-1 grid size-6 place-items-center bg-black/60 text-white opacity-0 group-hover/g:opacity-100" title={t("mood.galleryRemove")} aria-label={t("mood.galleryRemove")}>
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              key={k}
+              type="button"
+              {...stop}
+              disabled={readOnly}
+              onClick={() => file.current?.click()}
+              className="grid min-h-0 place-items-center border text-[12px] opacity-80 hover:opacity-100"
+              style={{ background: dark ? "#2c2e30" : "#f1eee8", borderColor: dark ? "#3a3c3e" : "#d9d4cb", color: muted }}
+            >
+              {!readOnly && <ImagePlus className="size-5 opacity-50" />}
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="mt-3 text-[15px]" style={{ color: muted }}>{t("mood.galleryVisionLabel")} {it.caption || "________________________"}</p>
+
+      {open !== null && imgs[open] &&
+        createPortal(
+          <GalleryViewer images={imgs} start={open} title={it.title ?? ""} onClose={() => setOpen(null)} />,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+function GalleryViewer({ images, start, title, onClose }: { images: string[]; start: number; title: string; onClose: () => void }) {
+  const [i, setI] = useState(start);
+  const go = (d: number) => setI((x) => (x + d + images.length) % images.length);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") go(1);
+      if (e.key === "ArrowLeft") go(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-black/90 text-white" onClick={onClose}>
+      <div className="flex h-12 items-center gap-3 px-4 text-sm">
+        <span className="font-medium">{title}</span>
+        <span className="opacity-60">{i + 1} / {images.length}</span>
+        <span className="flex-1" />
+        <button type="button" className="grid size-9 place-items-center hover:bg-white/10" onClick={onClose} aria-label="Fechar">✕</button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-4" onClick={(e) => e.stopPropagation()}>
+        <img src={images[i]} alt="" className="max-h-full max-w-full object-contain" />
+        {images.length > 1 && (
+          <>
+            <button type="button" onClick={() => go(-1)} className="absolute top-1/2 left-3 grid size-11 -translate-y-1/2 place-items-center bg-white/10 text-xl hover:bg-white/20" aria-label="Anterior">‹</button>
+            <button type="button" onClick={() => go(1)} className="absolute top-1/2 right-3 grid size-11 -translate-y-1/2 place-items-center bg-white/10 text-xl hover:bg-white/20" aria-label="Próxima">›</button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
