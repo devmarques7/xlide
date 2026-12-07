@@ -1,6 +1,7 @@
 import { Loader2, Maximize, Minimize, Moon, Radio, Sun } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import { Burger, DeckMenu, deckPaper } from "@/components/deck-menu";
 import { LangSwitch } from "@/components/lang-switch";
 import { LogoMark } from "@/components/logo";
 import { FontSizeControl } from "@/components/prefs-controls";
@@ -23,6 +24,9 @@ export default function Viewer() {
   const [live, setLive] = useState<{ index: number; lang: Locale } | null>(null);
   const [myLang, setMyLang] = useState<Locale | null>(null);
   const [bar, setBar] = useState(true);
+  // Menu: the reader can open any slide; that stops following until "Follow" is tapped.
+  const [menu, setMenu] = useState(false);
+  const [own, setOwn] = useState(0);
 
   const onMessage = useCallback((m: SyncMessage) => {
     if (m.t === "state") setLive({ index: m.index, lang: m.lang });
@@ -31,11 +35,13 @@ export default function Viewer() {
 
   const total = deck?.slides.length ?? 0;
   const following = follow && live != null;
-  const index = Math.min(total - 1, Math.max(0, live?.index ?? 0)); // audience always follows the admin
+  // follows the presenter; after picking a slide in the menu, the reader browses on their own
+  const index = Math.min(total - 1, Math.max(0, follow ? (live?.index ?? own) : own));
   const lang: Locale =
     myLang ?? live?.lang ?? (deck?.languages.includes(locale) ? locale : deck?.defaultLanguage) ?? "en";
 
-  useSlideNav({ onNext: () => {}, onPrev: () => {}, onKey: (k) => k === "f" && toggleFullscreen() });
+  const browse = (i: number) => (setFollow(false), setOwn(Math.min(total - 1, Math.max(0, i))));
+  useSlideNav({ onNext: () => !follow && browse(own + 1), onPrev: () => !follow && browse(own - 1), onKey: (k) => k === "f" && toggleFullscreen() });
   const fs = useFullscreenState();
 
   // The bar gets out of the way after a few seconds; a tap brings it back.
@@ -51,6 +57,7 @@ export default function Viewer() {
   return (
     <Stage deck={deck} index={index} lang={lang} scale={fontScale} onTap={() => setBar((b) => !b)}>
       <ControlBar open={bar}>
+        <Burger onClick={() => setMenu(true)} label={t("site.menu")} className="grid size-10 place-items-center" />
         <span className="hidden px-2 sm:block">
           <LogoMark className="size-6" />
         </span>
@@ -89,6 +96,25 @@ export default function Viewer() {
           </Button>
         )}
       </ControlBar>
+      <DeckMenu
+        deck={deck}
+        lang={lang}
+        current={index}
+        {...deckPaper(deck, deck.slides[index])}
+        open={menu}
+        onClose={() => setMenu(false)}
+        onPick={browse}
+        footer={
+          <>
+            <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} />
+            {live && (
+              <button type="button" onClick={() => setFollow(true)} className="inline-flex items-center gap-1.5 text-sm" style={{ borderBottom: "1px solid currentColor" }}>
+                <Radio className="size-4" /> {t("view.follow")}
+              </button>
+            )}
+          </>
+        }
+      />
     </Stage>
   );
 }

@@ -1,4 +1,5 @@
-import { ArrowDownToLine, ArrowUpRight, Loader2, X } from "lucide-react";
+import { ArrowDownToLine, Loader2 } from "lucide-react";
+import { DeckMenu, deckPaper } from "@/components/deck-menu";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useParams } from "react-router-dom";
 import { LangSwitch } from "@/components/lang-switch";
@@ -98,15 +99,10 @@ export default function Site() {
   useEffect(() => {
     if (title) document.title = title;
   }, [title]);
-  useEffect(() => {
-    document.body.style.overflow = menu ? "hidden" : "";
-    return () => void (document.body.style.overflow = "");
-  }, [menu]);
 
   if (loading) return <Loader2 className="mx-auto mt-[40vh] size-6 animate-spin text-muted-foreground" />;
   if (!deck) return <p className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">{t("view.notFound")}</p>;
 
-  const accent = deck.identity?.palette?.find((c) => c.role === "accent")?.hex ?? deck.accent ?? "#FF4D1F";
   const desc = tx(deck.description, lang, deck.defaultLanguage);
   const pdf = `/s/${deck.id}/pdf?lang=${lang}`;
   return (
@@ -148,37 +144,23 @@ export default function Site() {
         </a>
       </footer>
 
-      {/* menu: the accent page with every section, set right, ruled */}
-      {menu && (
-        <div className="fixed inset-0 z-50 flex flex-col overflow-y-auto" style={{ background: accent, color: "#111111", "--site-ink": "#111111" } as CSSProperties} role="dialog" aria-modal>
-          <div className="flex h-14 shrink-0 items-center" style={{ padding: `0 ${pad}` }}>
-            <Square />
-            <button type="button" className="ml-auto grid h-10 w-10 place-items-center" onClick={() => setMenu(false)} aria-label={t("site.close")}>
-              <X className="size-6" strokeWidth={1.25} />
-            </button>
-          </div>
-          <nav className="mt-auto" style={{ padding: `24px ${pad}` }}>
-            {deck.slides.map((s, i) => (
-              <a
-                key={s.id}
-                href={`#s${i + 1}`}
-                onClick={() => setMenu(false)}
-                className="flex items-baseline justify-end gap-3 text-right"
-                style={{ borderBottom: "1.5px solid #111111", padding: "6px 0 4px", fontSize: "clamp(22px, 6.5vw, 40px)", lineHeight: 1.05, letterSpacing: "-0.01em" }}
-              >
-                <span style={{ ...mono, fontSize: 10 }}>{String(i + 1).padStart(2, "0")}</span>
-                <span className="min-w-0 truncate">{slideTitle(s, i, lang, deck.defaultLanguage)}</span>
-              </a>
-            ))}
-          </nav>
-          <div className="flex flex-wrap items-center gap-4" style={{ padding: `8px ${pad} 32px` }}>
+      {/* menu: every section as a big word, small line above, rule under */}
+      <DeckMenu
+        deck={deck}
+        lang={lang}
+        open={menu}
+        {...deckPaper(deck)}
+        onClose={() => setMenu(false)}
+        onPick={(i) => requestAnimationFrame(() => document.getElementById(`s${i + 1}`)?.scrollIntoView({ behavior: "smooth" }))}
+        footer={
+          <>
             <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} />
-            <a href={pdf} className="ml-auto inline-flex items-center gap-2 text-sm" style={{ borderBottom: "1.5px solid #111111" }}>
-              {t("site.pdf")} <ArrowUpRight className="size-4" />
+            <a href={pdf} className="inline-flex items-center gap-1.5 text-sm" style={{ borderBottom: "1px solid currentColor" }}>
+              <ArrowDownToLine className="size-4" /> PDF
             </a>
-          </div>
-        </div>
-      )}
+          </>
+        }
+      />
     </div>
   );
 }

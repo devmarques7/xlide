@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
-import { CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlInk, richText, sanitize, textStyle } from "./canvas";
+import { CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlInk, imageFilter, richText, sanitize, textStyle } from "./canvas";
 
 /* ───────── Responsive flow for canvas slides ─────────
    A canvas slide is drawn on a fixed 1920×1080 page. On a phone (or any tall / narrow box)
@@ -235,9 +235,185 @@ function Rows({ nodes, lang, fallback, frame }: { nodes: Node[]; lang: Locale; f
   return nodes.length ? <Tree b={cut(nodes)} lang={lang} fallback={fallback} frame={frame} /> : null;
 }
 
+/* ───────── Story: gallery slides on a phone / tablet ─────────
+   A slide carried by several loose photos (a grid of references, a mood wall) does not
+   survive being cut into columns: the grid shrinks and leaves half the screen empty.
+   On a tall screen it becomes an editorial story instead (the XLIDE site look):
+   ■ + rule on top, the biggest line large on the left, the next ones "— Title" on the right
+   over a rule, then the photos full-bleed, one after the other (auto, tap or the bars),
+   filling the rest of the screen, with the counter and the small print underneath. */
+type Story = { heads: CanvasEl[]; meta: CanvasEl[]; notes: CanvasEl[]; imgs: CanvasEl[]; blocks: CanvasEl[] };
+const reading = (a: CanvasEl, b: CanvasEl) => a.y - b.y || a.x - b.x;
+
+export function storyOf(canvas: SlideCanvas, lang: Locale, fallback?: Locale): Story | null {
+  const { bg, roots } = flowOf(canvas);
+  if (bg.some((e) => e.kind === "image")) return null; // full-page photo: the normal flow already fills the screen
+  // only loose elements: a photo that carries copy is a card, not a gallery
+  if (roots.some((n) => n.kids.length)) return null;
+  const els = roots.map((n) => n.el);
+  const imgs = els.filter((e) => e.kind === "image" && e.src).sort(reading);
+  if (imgs.length < 2 || imgs.reduce((a, e) => a + area(e), 0) < CANVAS_W * CANVAS_H * 0.25) return null;
+  const texts = els.filter((e) => e.kind === "text" && tx(e.text, lang, fallback).trim()).sort(reading);
+  const max = Math.max(0, ...texts.map((e) => e.size ?? 48));
+  const heads = texts.filter((e) => (e.size ?? 48) >= max * 0.3 && (e.size ?? 48) >= 40);
+  const small = texts.filter((e) => !heads.includes(e));
+  return {
+    heads,
+    meta: small.filter((e) => e.y < CANVAS_H * 0.12),
+    notes: small.filter((e) => e.y >= CANVAS_H * 0.12),
+    imgs,
+    blocks: els.filter((e) => e.kind === "html").sort(reading),
+  };
+}
+
+/** Size that makes the longest word fill the width (the "Zajno" headline), never above 1.2× the design. */
+function fillWidth(text: string, upper: boolean | undefined, size: number, share = 1, tall = "24svh") {
+  const longest = Math.max(2, ...text.split(/\s+/).map((w) => w.length));
+  const em = /^[\d\s.,:%+–-]+$/.test(text) ? 0.7 : upper ? 0.7 : 0.6; // digits and capitals run wide
+  // the width decides, but the line never takes more than a slice of the screen height (photos stay in view)
+  return `min(${((92 * share) / (longest * em)).toFixed(2)}cqw, ${tall}, ${Math.round(size * 1.2)}px)`;
+}
+
+function Sequence({ imgs, ink }: { imgs: CanvasEl[]; ink: string }) {
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (paused || imgs.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setTimeout(() => setI((v) => (v + 1) % imgs.length), 3600);
+    return () => clearTimeout(t);
+  }, [i, paused, imgs.length]);
+  const pad = "clamp(16px, 5cqw, 64px)";
+  return (
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label={`${i + 1} / ${imgs.length}`}
+        onClick={() => setI((v) => (v + 1) % imgs.length)}
+        onKeyDown={(e) => (e.key === "ArrowRight" || e.key === " ") && (e.stopPropagation(), setI((v) => (v + 1) % imgs.length))}
+        onPointerEnter={(e) => e.pointerType === "mouse" && setPaused(true)}
+        onPointerLeave={() => setPaused(false)}
+        style={{ position: "relative", flex: "1 1 auto", minHeight: "min(90cqw, 34svh)", margin: `0 ${pad}`, overflow: "hidden", cursor: "pointer", outline: "none" }}
+      >
+        {imgs.map((e, k) => (
+          <img
+            key={e.id}
+            src={e.src}
+            alt=""
+            draggable={false}
+            loading={k < 2 ? "eager" : "lazy"}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: e.pos ?? "50% 50%",
+              filter: imageFilter(e),
+              opacity: k === i ? 1 : 0,
+              transform: k === i ? "scale(1)" : "scale(1.03)",
+              transition: "opacity 700ms ease, transform 3600ms ease-out",
+            }}
+          />
+        ))}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, padding: `14px ${pad} 0` }}>
+        <span style={{ fontFamily: "var(--font-mono, ui-monospace), monospace", fontSize: 12, letterSpacing: "0.04em", fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
+          {String(i + 1).padStart(2, "0")} / {String(imgs.length).padStart(2, "0")}
+        </span>
+        <span style={{ display: "flex", gap: 4, flex: 1 }}>
+          {imgs.map((e, k) => (
+            <button
+              key={e.id}
+              type="button"
+              aria-label={`${k + 1}`}
+              onClick={() => setI(k)}
+              style={{ flex: 1, height: 14, padding: 0, border: 0, background: "transparent", cursor: "pointer", display: "flex", alignItems: "center" }}
+            >
+              <span style={{ display: "block", width: "100%", height: k === i ? 3 : 1, background: ink, opacity: k === i ? 1 : 0.35, transition: "height 200ms, opacity 200ms" }} />
+            </button>
+          ))}
+        </span>
+        {(["‹", "›"] as const).map((a, d) => (
+          <button
+            key={a}
+            type="button"
+            aria-label={a}
+            onClick={() => setI((v) => (v + (d ? 1 : imgs.length - 1)) % imgs.length)}
+            style={{ border: 0, background: "transparent", color: ink, padding: "0 2px", fontSize: 18, lineHeight: 1, cursor: "pointer", flexShrink: 0 }}
+          >
+            {a}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function StoryFlow({ canvas, story, lang, fallback, minHeight, padBottom }: { canvas: SlideCanvas; story: Story; lang: Locale; fallback?: Locale; minHeight?: string; padBottom?: string }) {
+  const { heads, meta, notes, imgs, blocks } = story;
+  const ink = heads[0]?.color ?? notes[0]?.color ?? meta[0]?.color ?? "#111111";
+  const pad = "clamp(16px, 5cqw, 64px)";
+  const rule = `1px solid ${ink}`;
+  const mono: CSSProperties = { fontFamily: "var(--font-mono, ui-monospace), monospace", fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase" };
+  const plain = (e: CanvasEl) => tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "");
+  return (
+    <div
+      className="xs-flow"
+      data-l={lang}
+      style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", color: ink, minHeight: minHeight ?? "100svh", containerType: "inline-size", display: "flex", flexDirection: "column" }}
+    >
+      {/* ■ ……… meta ……… (rule) */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: `clamp(14px, 4cqw, 28px) ${pad} 0` }}>
+        <span style={{ width: 11, height: 11, background: ink, flexShrink: 0 }} />
+        <span style={{ ...mono, marginLeft: "auto", textAlign: "right", opacity: 0.8 }}>{meta.map(plain).join(" · ")}</span>
+      </div>
+      {/* first line big on the left, the others "— Title" on the right over a rule */}
+      <div style={{ padding: `clamp(14px, 4cqw, 32px) ${pad} 0` }}>
+        {heads.map((e, k) => {
+          const text = plain(e);
+          const size = e.size ?? 48;
+          return k === 0 ? (
+            <div key={e.id} style={{ ...textStyle(e), fontSize: fillWidth(text, e.upper, size), lineHeight: 0.88, letterSpacing: "-0.03em", whiteSpace: text.includes(" ") ? "pre-wrap" : "nowrap", color: e.color ?? ink, textAlign: "left", width: "100%" }}>
+              {richText(tx(e.text, lang, fallback), e.stroke)}
+            </div>
+          ) : (
+            <div key={e.id} style={{ ...textStyle(e), fontSize: fillWidth("— " + text, e.upper, Math.max(size, 72), 0.8, "9svh"), lineHeight: 1, whiteSpace: text.includes(" ") ? "pre-wrap" : "nowrap", color: e.color ?? ink, textAlign: "right", width: "100%", paddingBottom: "0.22em", borderBottom: rule, marginTop: "0.3em" }}>
+              — {richText(tx(e.text, lang, fallback), e.stroke)}
+            </div>
+          );
+        })}
+        {blocks.length > 0 && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 14 }}>
+            {blocks.map((e) => (
+              <div key={e.id} style={{ flex: `0 1 ${Math.min(e.w, 360)}px`, minWidth: 0 }}>
+                <HtmlFit el={e} lang={lang} frame={PAGE_FRAME} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {/* the photos, full-bleed, one after the other */}
+      <div style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", marginTop: "clamp(14px, 4cqw, 32px)" }}>
+        <Sequence imgs={imgs} ink={ink} />
+      </div>
+      {/* small print */}
+      <div style={{ padding: `clamp(16px, 4cqw, 32px) ${pad} ${padBottom ?? "clamp(20px, 6cqw, 48px)"}`, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 2fr)", gap: "8px clamp(12px, 4cqw, 40px)", alignItems: "baseline" }}>
+        {notes.length > 0 && <span style={{ ...mono, fontSize: 11, opacity: 0.7 }}>{plain(heads[1] ?? heads[0] ?? notes[0]).slice(0, 24)} ↘</span>}
+        {notes.map((e, k) => (
+          <p key={e.id} style={{ ...textStyle(e), gridColumn: 2, gridRow: k + 1, fontSize: Math.max(13, Math.min(e.size ?? 14, 18)), lineHeight: 1.35, margin: 0, color: e.color ?? ink }}>
+            {richText(tx(e.text, lang, fallback), e.stroke)}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The canvas slide as a responsive page (height follows the content). */
 export function CanvasFlow({ canvas, lang, fallback, minHeight, padBottom }: { canvas: SlideCanvas; lang: Locale; fallback?: Locale; minHeight?: string; padBottom?: string }) {
   useEffect(() => canvasFonts(canvas), [canvas]);
+  const story = useMemo(() => storyOf(canvas, lang, fallback), [canvas, lang, fallback]);
   const { bg, roots } = flowOf(canvas);
   const longest = useMemo(() => {
     const m = new Map<number, number>();
@@ -249,6 +425,7 @@ export function CanvasFlow({ canvas, lang, fallback, minHeight, padBottom }: { c
     return m;
   }, [canvas.els, lang, fallback]);
   const photo = bg.find((e) => e.kind === "image" && e.src);
+  if (story) return <StoryFlow canvas={canvas} story={story} lang={lang} fallback={fallback} minHeight={minHeight} padBottom={padBottom} />;
   return (
     <div className="xs-flow" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", minHeight, containerType: "inline-size" }}>
       {bg.map((e) => (
