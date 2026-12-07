@@ -1268,7 +1268,11 @@ function SearchList({ text, style, bg }: { text: string; style: CSSProperties; b
   const { t } = usePrefs();
   const lines = text.split("\n").map((l) => l.trim());
   const head = lines[0] ?? "";
-  const terms = lines.slice(1).filter(Boolean);
+  // "search — what it's for": only the part before the dash is searched and copied.
+  const terms = lines.slice(1).filter(Boolean).map((l) => {
+    const [q, ...rest] = l.split(/\s+[—–]\s+/);
+    return { q: q!.trim(), use: rest.join(" — ").trim() };
+  });
   const dark = bg ? luminance(bg) < 0.45 : false;
   const muted = dark ? "rgb(255 255 255 / 0.55)" : "rgb(0 0 0 / 0.45)";
   const hover = dark ? "hover:bg-white/10" : "hover:bg-black/5";
@@ -1279,18 +1283,19 @@ function SearchList({ text, style, bg }: { text: string; style: CSSProperties; b
     <div className="flex size-full flex-col overflow-hidden" style={{ background: bg, padding: 20, color: style.color }}>
       <p className="mb-2 font-semibold" style={{ ...style, fontSize: 13, letterSpacing: "0.04em" }}>{head}</p>
       <ul className="flex flex-col">
-        {terms.map((q, i) => (
+        {terms.map(({ q, use }, i) => (
           <li key={i} className={cn("group/s flex items-center gap-1", hover)}>
             <a
               {...stop}
               href={`https://www.pinterest.com/search/pins/?q=${encodeURIComponent(q)}`}
               target="_blank"
               rel="noreferrer"
-              className="min-w-0 flex-1 truncate py-1 pl-1 hover:underline"
+              className="min-w-0 flex-1 py-1 pl-1 leading-snug hover:underline"
               style={{ fontSize: style.fontSize, fontFamily: style.fontFamily }}
               title={t("mood.searchPinterest")}
             >
               {q}
+              {use && <span className="block" style={{ color: muted, fontSize: "0.82em" }}>{use}</span>}
             </a>
             <a
               {...stop}
