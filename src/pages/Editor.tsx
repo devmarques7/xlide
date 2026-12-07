@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Braces, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Braces, Shapes, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -21,7 +21,8 @@ import { cn, uid } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
 import { SlideFrame } from "@/slides/SlideView";
 import { SlideContentForm } from "./editor/fields";
-import { CanvasEditor } from "./editor/canvas-editor";
+import { CanvasEditor, rememberUpload } from "./editor/canvas-editor";
+import { AssetsPanel } from "./editor/assets-panel";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
@@ -76,6 +77,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
       try {
         const r = await uploadImage(f);
         urls.set(i, r.url);
+        if (r.shared) rememberUpload(deck.id, r.url);
         localOnly ||= !r.shared;
       } catch {
         unmatched.push(f.name);
@@ -333,6 +335,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                     <Fingerprint />
                   </TabsTrigger>
                 )}
+                <TabsTrigger value="assets" aria-label={t("assets.tab")} title={t("assets.tab")}>
+                  <Shapes />
+                </TabsTrigger>
                 <TabsTrigger value="json" aria-label={t("editor.json")}>
                   <Braces />
                 </TabsTrigger>
@@ -376,6 +381,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               </TabsContent>
               <TabsContent value="identity">
                 <IdentityPanel deck={deck} slide={slide} onChange={update} onSlide={patchSlide} />
+              </TabsContent>
+              <TabsContent value="assets">
+                <AssetsPanel deck={deck} lang={editLang} canvasOpen={canvasSlide} />
               </TabsContent>
               <TabsContent value="json">
                 <JsonPanel

@@ -78,9 +78,63 @@ export function boxStyle(el: CanvasEl): CSSProperties {
   };
 }
 
+/* Partial colours inside a text: {#FF4D1F}these words{/} */
+const RUN = /\{(#[0-9a-fA-F]{3,8})\}([\s\S]*?)\{\/\}/g;
+export function richText(text: string, stroke?: boolean): ReactNode {
+  if (!text.includes("{#")) return text;
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(RUN)) {
+    if (m.index! > last) out.push(text.slice(last, m.index));
+    out.push(
+      <span key={m.index} style={stroke ? { WebkitTextStrokeColor: m[1] } : { color: m[1] }}>
+        {m[2]}
+      </span>,
+    );
+    last = m.index! + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** Markup → HTML for the inline text editor. */
+export function richToHtml(text: string): string {
+  let html = "";
+  let last = 0;
+  for (const m of text.matchAll(RUN)) {
+    html += escHtml(text.slice(last, m.index)) + `<span style="color:${m[1]}">${escHtml(m[2])}</span>`;
+    last = m.index! + m[0].length;
+  }
+  return (html + escHtml(text.slice(last))).replace(/\n/g, "<br>");
+}
+const rgbHex = (c: string) => {
+  const m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  return m ? "#" + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, "0")).join("").toUpperCase() : c;
+};
+/** Inline text editor DOM → markup (keeps coloured runs, line breaks). */
+export function htmlToRich(root: HTMLElement): string {
+  let out = "";
+  const walk = (n: Node, color?: string) => {
+    if (n.nodeType === 3) {
+      const t = n.textContent ?? "";
+      out += color ? `{${color}}${t}{/}` : t;
+      return;
+    }
+    if (!(n instanceof HTMLElement)) return;
+    if (n.tagName === "BR") return void (out += "\n");
+    const block = n !== root && (n.tagName === "DIV" || n.tagName === "P");
+    if (block && out && !out.endsWith("\n")) out += "\n";
+    const c = n.style?.color || n.getAttribute("color") || "";
+    const next = c ? rgbHex(c) : color;
+    n.childNodes.forEach((ch) => walk(ch, next));
+  };
+  walk(root);
+  return out.replace(/\{(#[0-9A-Fa-f]+)\}([^{]*)\{\/\}\{\1\}/g, "{$1}$2").replace(/\n$/, "");
+}
+
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
-  if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{tx(el.text, lang, fallback)}</div>;
+  if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
   if (el.kind === "image")
     return el.src ? (
       <img

@@ -684,7 +684,10 @@
 }
 .xs-cv[data-l="pt"] [lang]:not([lang="pt"]),
 .xs-cv[data-l="en"] [lang]:not([lang="en"]),
-.xs-cv[data-l="nl"] [lang]:not([lang="nl"]) {
+.xs-cv[data-l="nl"] [lang]:not([lang="nl"]),
+.xs-cv-mini[data-l="pt"] [lang]:not([lang="pt"]),
+.xs-cv-mini[data-l="en"] [lang]:not([lang="en"]),
+.xs-cv-mini[data-l="nl"] [lang]:not([lang="nl"]) {
   display: none !important;
 }
 .xs-cv-html {

@@ -99,7 +99,7 @@ Campos de texto (por língua): `eyebrow`, `title`, `subtitle`, `body`, `cta`. Es
 | `moodboard` | Painel de referências |
 | `contact` | Contato / encerramento |
 | `lyrics` | Letra de música |
-| `art` | Canvas livre (como o Canva): `canvas: { bg, els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), text {pt,en,nl}, font, size, weight, upper, color, bg, src, fit, gray, html, lock, z }] }`. No editor cada elemento se arrasta, redimensiona, troca cor/fonte pelo brand kit; dois cliques editam o texto ou trocam a imagem. Sem `canvas`, o `body` pode trazer HTML/CSS fechado. |
+| `art` | Canvas livre (como o Canva): `canvas: { bg, els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), text {pt,en,nl} (parte do texto em outra cor: `{#FF4D1F}palavras{/}`), font, size, weight, upper, color, bg, src, fit, gray, html, lock, z }] }`. No editor cada elemento se arrasta, redimensiona, troca cor/fonte pelo brand kit; dois cliques editam o texto ou trocam a imagem. Sem `canvas`, o `body` pode trazer HTML/CSS fechado. |
 
 Fontes (`font`): `grotesk`, `serif`, `condensed`, `mono` ou o nome de qualquer família do catálogo (~2100, `search_fonts`) ou importada (`add_font`). Catálogo: `GET /api/fonts?q=&category=`.
 

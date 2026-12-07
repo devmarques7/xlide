@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Bold, CaseUpper, Copy, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
+  AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Bold, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
 import { tx, type CanvasEl, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, textStyle, useCanvasFit } from "@/slides/canvas";
+import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlToRich, richToHtml, textStyle, useCanvasFit } from "@/slides/canvas";
 import { loadFont } from "@/slides/fonts";
 
 type Kit = { id: string; title: string; colors: string[]; fonts: string[] };
@@ -19,6 +19,37 @@ const BASE_FONTS = ["Clash Grotesk", "Switzer", "JetBrains Mono", "Instrument Se
 const BASE_COLORS = ["#111111", "#FFFFFF", "#EEEBE4", "#8E8D89", "#CFCFCB", "#FF4D1F"];
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 const SNAP = 10;
+
+/* Clipboard shared by every slide (and kept in this browser), so an element copied on one page pastes on another. */
+const CLIP_KEY = "xlide.canvasClip";
+export function readClip(): CanvasEl[] {
+  try {
+    return JSON.parse(localStorage.getItem(CLIP_KEY) || "[]");
+  } catch {
+    return [];
+  }
+}
+function writeClip(els: CanvasEl[]) {
+  try {
+    localStorage.setItem(CLIP_KEY, JSON.stringify(els));
+  } catch {
+    /* storage full: copy still works this session */
+  }
+  window.dispatchEvent(new Event("xlide:clip"));
+}
+/** Event the Assets panel sends to put an element on the open canvas slide. */
+export const INSERT_EVENT = "xlide:canvas-insert";
+/** Uploads remembered per deck, so every import shows up in Assets. */
+export function rememberUpload(deckId: string, url: string) {
+  try {
+    const k = "xlide.uploads." + deckId;
+    const list: string[] = JSON.parse(localStorage.getItem(k) || "[]");
+    localStorage.setItem(k, JSON.stringify([url, ...list.filter((u) => u !== url)].slice(0, 200)));
+    window.dispatchEvent(new Event("xlide:uploads"));
+  } catch {
+    /* ignore */
+  }
+}
 
 /** Brand kits saved in XLIDE (Biblioteca → Brand kits): colours and fonts for the pickers. */
 function useKits() {
@@ -64,10 +95,13 @@ export function CanvasEditor({
   const [draft, setDraft] = useState<SlideCanvas | null>(null);
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   const drag = useRef<Drag | null>(null);
+  const pasteKey = useRef(0);
   const past = useRef<SlideCanvas[]>([]);
   const future = useRef<SlideCanvas[]>([]);
   const fileIn = useRef<HTMLInputElement>(null);
   const fileTarget = useRef<string | null>(null);
+  const editable = useRef<HTMLDivElement | null>(null);
+  const [hasClip, setHasClip] = useState(() => readClip().length > 0);
   const kits = useKits();
   const [kitId, setKitId] = useState<string>("");
   const cur = draft ?? canvas;
@@ -104,6 +138,58 @@ export function CanvasEditor({
   const duplicate = (id: string) => {
     const e = cur.els.find((x) => x.id === id);
     if (e) add({ ...structuredClone(e), x: e.x + 30, y: e.y + 30 });
+  };
+  const copy = (id: string, cut = false) => {
+    const e = cur.els.find((x) => x.id === id);
+    if (!e) return;
+    writeClip([structuredClone(e)]);
+    setHasClip(true);
+    toast(t("cv.copied"));
+    if (cut) remove(id);
+  };
+  const paste = (els = readClip()) => {
+    if (!els.length) return;
+    let z = Math.max(1, ...cur.els.map((x) => x.z ?? 1));
+    const taken = (e: CanvasEl) => cur.els.some((x) => x.x === e.x && x.y === e.y);
+    const added = els.map((e) => {
+      const n = { ...structuredClone(e), id: uid("e_"), z: ++z, lock: false };
+      while (taken(n)) ((n.x += 24), (n.y += 24));
+      return n;
+    });
+    commit({ ...cur, els: [...cur.els, ...added] });
+    setSel(added[added.length - 1].id);
+  };
+  useEffect(() => {
+    const onClip = () => setHasClip(readClip().length > 0);
+    const onInsert = (ev: Event) => {
+      const e = (ev as CustomEvent<CanvasEl>).detail;
+      if (!e) return;
+      const target = sel ? cur.els.find((x) => x.id === sel) : null;
+      if (e.kind === "image" && target?.kind === "image") return patchEl(target.id, { src: e.src });
+      paste([e]);
+    };
+    window.addEventListener("xlide:clip", onClip);
+    window.addEventListener(INSERT_EVENT, onInsert);
+    return () => {
+      window.removeEventListener("xlide:clip", onClip);
+      window.removeEventListener(INSERT_EVENT, onInsert);
+    };
+  });
+  /** Colours only the selected words while a text is being edited. */
+  const colorRun = (c: string) => {
+    const box = editable.current;
+    const sl = getSelection();
+    if (!box || !sl || sl.isCollapsed || !sl.rangeCount || !box.contains(sl.anchorNode)) return false;
+    const range = sl.getRangeAt(0);
+    const span = document.createElement("span");
+    span.style.color = c;
+    span.appendChild(range.extractContents());
+    range.insertNode(span);
+    sl.removeAllRanges();
+    const r = document.createRange();
+    r.selectNodeContents(span);
+    sl.addRange(r);
+    return true;
   };
   const restack = (id: string, top: boolean) => {
     const zs = cur.els.map((x) => x.z ?? 1);
@@ -181,6 +267,12 @@ export function CanvasEditor({
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? redo() : undo();
       if (mod && e.key.toLowerCase() === "d" && sel) return e.preventDefault(), duplicate(sel);
+      if (mod && e.key.toLowerCase() === "c" && sel) return e.preventDefault(), copy(sel);
+      if (mod && e.key.toLowerCase() === "x" && sel) return e.preventDefault(), copy(sel, true);
+      if (mod && e.key.toLowerCase() === "v" && readClip().length && !e.shiftKey) {
+        // image files on the system clipboard are handled by the paste event below
+        return void (pasteKey.current = Date.now());
+      }
       if (e.key === "Escape") return setSel(null);
       if ((e.key === "Delete" || e.key === "Backspace") && sel) return e.preventDefault(), remove(sel);
       if (e.key.startsWith("Arrow")) {
@@ -196,11 +288,27 @@ export function CanvasEditor({
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const tg = e.target as HTMLElement;
+      if (tg?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg?.tagName ?? "")) return;
+      const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/"));
+      if (f) return e.preventDefault(), void putImage(f, sel);
+      if (Date.now() - pasteKey.current < 1500 || readClip().length) {
+        e.preventDefault();
+        paste();
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  });
+
   /* images: upload into the selected frame, or as a new frame */
   const putImage = async (file: File, target: string | null, at?: { x: number; y: number }) => {
     try {
       const r = await uploadImage(file);
       if (!r.shared) toast(t("editor.imageLocalOnly"));
+      else rememberUpload(deck.id, r.url);
       const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
       if (tgt) patchEl(tgt.id, { src: r.url });
       else add({ kind: "image", x: Math.round((at?.x ?? 960) - 300), y: Math.round((at?.y ?? 540) - 200), w: 600, h: 400, src: r.url, fit: "cover" });
@@ -224,7 +332,7 @@ export function CanvasEditor({
         <button type="button" onClick={() => pick("")} className={cn("size-6 border border-border bg-[linear-gradient(45deg,transparent_45%,#e5322d_45%,#e5322d_55%,transparent_55%)]", !current && "outline-2 outline-foreground")} title={t("cv.none")} aria-label={t("cv.none")} />
       )}
       {colors.map((c) => (
-        <button key={c} type="button" onClick={() => pick(c)} className={cn("size-6 border border-border", current?.toUpperCase() === c && "outline-2 outline-offset-1 outline-foreground")} style={{ background: c }} title={c} aria-label={c} />
+        <button key={c} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)} className={cn("size-6 border border-border", current?.toUpperCase() === c && "outline-2 outline-offset-1 outline-foreground")} style={{ background: c }} title={c} aria-label={c} />
       ))}
       <label className="relative grid size-6 cursor-pointer place-items-center border border-dashed border-border text-xs" title={t("cv.custom")}>
         +
@@ -248,6 +356,9 @@ export function CanvasEditor({
           <Square /> {t("cv.box")}
         </Button>
         <span className="mx-1 h-6 w-px bg-border" />
+        <Button variant="ghost" size="sm" onClick={() => paste()} disabled={!hasClip} title={t("cv.pasteHint")}>
+          <ClipboardPaste /> {t("cv.paste")}
+        </Button>
         <Button variant="ghost" size="icon-sm" onClick={undo} aria-label={t("cv.undo")} title={t("cv.undo")}>
           <Undo2 />
         </Button>
@@ -319,8 +430,11 @@ export function CanvasEditor({
             <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, false)} aria-label={t("cv.back")} title={t("cv.back")}>
               <ArrowDownToLine />
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => duplicate(el.id)} aria-label={t("cv.duplicate")} title={t("cv.duplicate")}>
+            <Button variant="ghost" size="icon-sm" onClick={() => copy(el.id)} aria-label={t("cv.copy")} title={t("cv.copy")}>
               <Copy />
+            </Button>
+            <Button variant="ghost" size="icon-sm" onClick={() => duplicate(el.id)} aria-label={t("cv.duplicate")} title={t("cv.duplicate")}>
+              <CopyPlus />
             </Button>
             <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { lock: !el.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
               {el.lock ? <Lock /> : <LockOpen />}
@@ -370,7 +484,12 @@ export function CanvasEditor({
                             contentEditable
                             suppressContentEditableWarning
                             ref={(n) => {
-                              if (n && document.activeElement !== n) {
+                              editable.current = n;
+                              if (n && !n.dataset.ready) {
+                                n.dataset.ready = "1";
+                                n.innerHTML = richToHtml(tx(e.text, lang, fallback));
+                              }
+                              if (n && document.activeElement !== n && !n.contains(document.activeElement)) {
                                 n.focus();
                                 const r = document.createRange();
                                 r.selectNodeContents(n);
@@ -380,7 +499,7 @@ export function CanvasEditor({
                             }}
                             onPointerDown={(ev) => ev.stopPropagation()}
                             onBlur={(ev) => {
-                              const v = ev.currentTarget.innerText.replace(/\n$/, "");
+                              const v = htmlToRich(ev.currentTarget);
                               setEditing(null);
                               if (v !== tx(e.text, lang, fallback)) patchEl(e.id, { text: setText(e.text, lang, v) });
                             }}
@@ -388,9 +507,7 @@ export function CanvasEditor({
                               if (ev.key === "Escape") (ev.currentTarget as HTMLElement).blur();
                             }}
                             style={{ ...textStyle(e), outline: "none", minHeight: "1em", cursor: "text" }}
-                          >
-                            {tx(e.text, lang, fallback)}
-                          </div>
+                          />
                         ) : undefined
                       }
                     />
@@ -441,8 +558,11 @@ export function CanvasEditor({
           )}
           {el && el.kind !== "image" && el.kind !== "html" && (
             <span className="flex items-center gap-2">
-              <span className="label-xs text-muted-foreground">{el.kind === "box" ? t("cv.fillColor") : t("cv.textColor")}</span>
-              {swatches((c) => patchEl(el.id, el.kind === "box" ? { bg: c || undefined } : { color: c || undefined }), el.kind === "box" ? el.bg : el.color)}
+              <span className="label-xs text-muted-foreground">{el.kind === "box" ? t("cv.fillColor") : editing === el.id ? t("cv.textColorPart") : t("cv.textColor")}</span>
+              {swatches((c) => {
+                if (el.kind === "text" && editing === el.id && c && colorRun(c)) return;
+                patchEl(el.id, el.kind === "box" ? { bg: c || undefined } : { color: c || undefined });
+              }, el.kind === "box" ? el.bg : el.color)}
             </span>
           )}
           {el && el.kind !== "box" && (
