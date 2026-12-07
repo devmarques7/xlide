@@ -44,7 +44,8 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
     loadFont(theme?.body);
     loadFont(idf?.heading);
     loadFont(idf?.body);
-  }, [theme?.heading, theme?.body, idf?.heading, idf?.body]);
+    loadFont(idf?.accent);
+  }, [theme?.heading, theme?.body, idf?.heading, idf?.body, idf?.accent]);
   const onAcc = onAccent(look.accent);
   return (
     <div
@@ -61,6 +62,7 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
           "--on-accent": theme?.dark && onAcc !== "#ffffff" ? theme.dark : onAcc,
           ...(idf?.heading && { "--idf-head": `"${idf.heading}"` }),
           ...(idf?.body && { "--idf-body": `"${idf.body}"` }),
+          ...(idf?.accent && { "--idf-accent": `"${idf.accent}"` }),
           ...(theme && {
             "--br-light": theme.light,
             "--br-dark": theme.dark,

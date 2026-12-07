@@ -1,18 +1,33 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, Layers, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Move, Plus, Redo2, Square, Trash2, Type, Undo2,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { uploadImage } from "@/lib/images";
 import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
-import { tx, type CanvasEl, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
+import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit } from "@/slides/canvas";
 import { loadFont } from "@/slides/fonts";
+import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
+
+const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]] as const;
 
 type Kit = { id: string; title: string; colors: string[]; fonts: string[] };
+/** The deck's own kit fonts (identity.fonts) and the deck-wide actions, from the Editor. */
+export type DeckKit = {
+  fonts: NonNullable<DeckIdentity["fonts"]>;
+  applied: boolean;
+  uses: Record<FontRole, number>;
+  deckFonts: string[];
+  set: (fonts: NonNullable<DeckIdentity["fonts"]>) => void;
+  linkDeck: () => void;
+  fromDeck: () => void;
+};
+const ROLE_KEY = { heading: "id.heading", body: "id.body", accent: "id.accentFont" } as const;
 type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl };
 
 const BASE_FONTS = ["Clash Grotesk", "Switzer", "JetBrains Mono", "Instrument Serif", "Inter", "Archivo", "Space Grotesk", "Playfair Display"];
@@ -90,7 +105,7 @@ function useKits() {
 const setText = (v: LText | undefined, lang: Locale, text: string): LText => (v == null || typeof v === "string" ? { pt: v ?? "", en: v ?? "", nl: v ?? "", [lang]: text } : { ...v, [lang]: text });
 
 export function CanvasEditor({
-  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom,
+  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom, dock, kit: deckKit,
 }: {
   deck: Presentation;
   canvas: SlideCanvas;
@@ -100,6 +115,9 @@ export function CanvasEditor({
   onPrev: () => void;
   onNext: () => void;
   zoom: number;
+  /** Where the edit dock goes (under the stage); inline when missing. */
+  dock?: HTMLElement | null;
+  kit?: DeckKit;
 }) {
   const { t } = usePrefs();
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
@@ -142,6 +160,18 @@ export function CanvasEditor({
   }, [kit, deck.identity]);
   const fonts = useMemo(() => [...new Set([...(kit?.fonts ?? []), deck.identity?.fonts?.heading, deck.identity?.fonts?.body, ...BASE_FONTS].filter(Boolean) as string[])], [kit, deck.identity]);
   useEffect(() => fonts.forEach((f) => loadFont(f)), [fonts]);
+  const kf = deckKit?.fonts ?? {};
+  const kitVars = Object.fromEntries(FONT_ROLES.filter((r) => kf[r]).map((r) => [`--idf-${r === "heading" ? "head" : r}`, `"${kf[r]}"`]));
+  useEffect(() => FONT_ROLES.forEach((r) => loadFont(kf[r])), [kf.heading, kf.body, kf.accent]);
+  /** Font select: the kit roles first (linked), then any family (unlinked). */
+  const fontOptions = (e: CanvasEl) => [
+    ...(FONT_ROLES.some((r) => kf[r]) ? [{ v: "-kit", label: `— ${t("dock.kitGroup")}`, disabled: true }] : []),
+    ...FONT_ROLES.filter((r) => kf[r]).map((r) => ({ v: `role:${r}`, label: `${t(ROLE_KEY[r])} · ${kf[r]}`, font: kf[r] })),
+    { v: "-free", label: `— ${t("dock.freeFonts")}`, disabled: true },
+    ...[...new Set([...(e.font ? [e.font] : []), ...fonts, ...(deckKit?.deckFonts ?? [])])].map((f) => ({ v: f, label: f, font: f })),
+  ];
+  const pickFont = (e: CanvasEl, v: string) =>
+    v.startsWith("role:") ? patchEl(e.id, { fontRole: v.slice(5) as FontRole, font: kf[v.slice(5) as FontRole] ?? e.font }) : patchEl(e.id, { font: v || undefined, fontRole: undefined });
 
   const commit = (next: SlideCanvas) => {
     past.current = [...past.current.slice(-60), canvas];
@@ -263,7 +293,15 @@ export function CanvasEditor({
   };
   const layerName = (e: CanvasEl) =>
     e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
-  const [layersOpen, setLayersOpen] = useState(true);
+  const [dockOpen, setDockOpenRaw] = useState(() => localStorage.getItem("xlide.dock.open") !== "0");
+  const setDockOpen = (v: boolean) => (setDockOpenRaw(v), localStorage.setItem("xlide.dock.open", v ? "1" : "0"));
+  /** Same type settings on every text of this slide (font, weight, size, leading, tracking, colour, case, style). */
+  const applyTextAll = () => {
+    if (el?.kind !== "text") return;
+    const { font, fontRole, weight, size, lh, tracking, color, upper, italic, stroke } = el;
+    commit({ ...cur, els: cur.els.map((x) => (x.kind === "text" ? { ...x, font, fontRole, weight, size, lh, tracking, color, upper, italic, stroke } : x)) });
+    toast(t("dock.applied"));
+  };
   /** Live slider: preview while dragging, one undo step when released. */
   const live = (id: string, patch: Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
   const settle = () => draft && commit(draft);
@@ -459,88 +497,6 @@ export function CanvasEditor({
         {el && (
           <>
             <span className="mx-1 h-6 w-px bg-border" />
-            {el.kind === "text" && (
-              <>
-                <select className="h-8 max-w-40 border border-border bg-background px-1 text-xs" value={el.font ?? ""} onChange={(e) => patchEl(el.id, { font: e.target.value || undefined })} aria-label={t("cv.font")}>
-                  <option value="">{t("cv.font")}</option>
-                  {[...new Set([...(el.font ? [el.font] : []), ...fonts])].map((f) => (
-                    <option key={f} value={f} style={{ fontFamily: f }}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { size: Math.max(8, Math.round((el.size ?? 48) / 1.1)) })} aria-label="−">
-                  <Minus />
-                </Button>
-                <input
-                  className="h-8 w-14 border border-border bg-background text-center text-xs tabular-nums"
-                  value={el.size ?? 48}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (v > 0) patchEl(el.id, { size: v });
-                  }}
-                  aria-label={t("cv.size")}
-                />
-                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { size: Math.round((el.size ?? 48) * 1.1) })} aria-label="+">
-                  <Plus />
-                </Button>
-                <Button variant={(el.weight ?? 500) >= 600 ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { weight: (el.weight ?? 500) >= 600 ? 400 : 600 })} aria-label={t("cv.bold")}>
-                  <Bold />
-                </Button>
-                <Button variant={el.italic ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { italic: !el.italic })} aria-label={t("cv.italic")}>
-                  <Italic />
-                </Button>
-                <Button variant={el.upper ? "secondary" : "ghost"} size="icon-sm" onClick={() => patchEl(el.id, { upper: !el.upper })} aria-label={t("cv.upper")}>
-                  <CaseUpper />
-                </Button>
-                <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { align: el.align === "center" ? "right" : el.align === "right" ? "left" : "center" })} aria-label={t("cv.align")}>
-                  {el.align === "center" ? <AlignCenter /> : el.align === "right" ? <AlignRight /> : <AlignLeft />}
-                </Button>
-                <Button variant={el.stroke ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { stroke: !el.stroke })}>
-                  {t("cv.outline")}
-                </Button>
-              </>
-            )}
-            {el.kind === "image" && (
-              <>
-                <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>
-                  <ImagePlus /> {t("cv.replace")}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => patchEl(el.id, { fit: el.fit === "contain" ? "cover" : "contain" })}>
-                  {el.fit === "contain" ? t("cv.fill") : t("cv.fitIn")}
-                </Button>
-                <Button variant={el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: !el.gray })}>
-                  {t("cv.gray")}
-                </Button>
-              </>
-            )}
-            <span className="mx-1 h-6 w-px bg-border" />
-            {/* opacity: slider (live preview, one undo step) + quick steps */}
-            <label className="flex items-center gap-1.5 text-xs" title={t("cv.opacity")}>
-              <span className="label-xs text-muted-foreground">{t("cv.opacity")}</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={Math.round((el.opacity ?? 1) * 100)}
-                onChange={(e) => {
-                  const v = Number(e.target.value) / 100;
-                  setDraft({ ...cur, els: cur.els.map((x) => (x.id === el.id ? { ...x, opacity: v >= 1 ? undefined : v } : x)) });
-                }}
-                onPointerUp={() => draft && commit(draft)}
-                onKeyUp={() => draft && commit(draft)}
-                onBlur={() => draft && commit(draft)}
-                className="w-24"
-                aria-label={t("cv.opacity")}
-              />
-              <span className="w-9 tabular-nums">{Math.round((el.opacity ?? 1) * 100)}%</span>
-            </label>
-            {[25, 50, 75, 100].map((v) => (
-              <Button key={v} variant={Math.round((el.opacity ?? 1) * 100) === v ? "secondary" : "ghost"} size="sm" className="px-1.5 tabular-nums" onClick={() => patchEl(el.id, { opacity: v === 100 ? undefined : v / 100 })}>
-                {v}
-              </Button>
-            ))}
             <span className="ml-auto" />
             <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, true)} aria-label={t("cv.front")} title={t("cv.front")}>
               <ArrowUpToLine />
@@ -564,8 +520,7 @@ export function CanvasEditor({
         )}
       </div>
 
-      {/* stage (+ image adjustments beside it when a photo is selected) */}
-      <div className="flex flex-col gap-2 xl:flex-row xl:items-start">
+      {/* stage */}
       <div className={cn("mx-auto min-w-0", zoom <= 100 ? "w-full flex-1" : "shrink-0")} style={zoom <= 100 ? { maxWidth: `${zoom}%` } : { width: `${zoom}%` }}>
         <div
           ref={ref}
@@ -579,7 +534,7 @@ export function CanvasEditor({
           onDrop={onDrop}
         >
           {k > 0 && (
-            <div className="xs-cv" data-l={lang} style={{ background: cur.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
+            <div className="xs-cv" data-l={lang} style={{ background: cur.bg ?? "#111", ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
               {[...cur.els]
                 .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
                 .map((e) => (
@@ -699,169 +654,283 @@ export function CanvasEditor({
           )}
         </div>
       </div>
-
-        {el?.kind === "image" && (
-          <aside className="w-full shrink-0 space-y-3 border border-border bg-background p-3 text-xs xl:w-64">
-            <div className="flex items-center justify-between">
-              <span className="label-xs">{t("cv.adjust")}</span>
-              <Button variant="ghost" size="sm" onClick={() => patchEl(el.id, { gray: undefined, bri: undefined, con: undefined, sat: undefined, blur: undefined })}>
-                {t("cv.reset")}
-              </Button>
+      {(() => {
+        const dockBody = (
+          <div className="bg-background text-foreground">
+            {/* top line: what is selected + the main type controls, like the specimen header */}
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground pb-3">
+              <span className="label-xs max-w-48 truncate">{el ? layerName(el) : t("dock.page")}</span>
+              {el?.kind === "text" && (
+                <>
+                  <DockSelect
+                    label={t("cv.font")}
+                    value={el.fontRole ? `role:${el.fontRole}` : (el.font ?? "")}
+                    onChange={(v) => pickFont(el, v)}
+                    options={el.font || el.fontRole ? fontOptions(el) : [{ v: "", label: t("cv.font") }, ...fontOptions(el)]}
+                  />
+                  <DockSelect
+                    label={t("dock.weight")}
+                    value={String(el.weight ?? 500)}
+                    onChange={(v) => patchEl(el.id, { weight: Number(v) })}
+                    options={WEIGHTS.map(([w, n]) => ({ v: String(w), label: n }))}
+                  />
+                  <DockSize value={el.size ?? 48} onLive={(v) => live(el.id, { size: v })} onCommit={settle} onSet={(v) => patchEl(el.id, { size: v })} />
+                  <DockSlider className="max-w-60" label={t("dock.leading")} value={el.lh ?? 1.1} min={0.6} max={2.4} format={(v) => v.toFixed(2)} onLive={(v) => live(el.id, { lh: v })} onCommit={settle} />
+                </>
+              )}
+              <span className="ml-auto flex items-center gap-5 text-xs">
+                <button type="button" onClick={() => setDockOpen(!dockOpen)} className="flex items-center gap-1 font-medium">
+                  {dockOpen ? t("dock.hide") : t("dock.show")} <ChevronUp className={cn("size-3.5 transition-transform", !dockOpen && "rotate-180")} />
+                </button>
+                <span className="label-xs text-muted-foreground">
+                  {cur.els.length} {t("cv.layers")}
+                </span>
+              </span>
             </div>
-            <div className="grid grid-cols-2 gap-1">
-              <Button variant={!el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: undefined })}>
-                {t("cv.color")}
-              </Button>
-              <Button variant={el.gray ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { gray: true })}>
-                {t("cv.gray")}
-              </Button>
-            </div>
-            {([
-              ["bri", t("cv.brightness"), 0, 2, 1],
-              ["con", t("cv.contrast"), 0, 2, 1],
-              ["sat", t("cv.saturation"), 0, 2, 1],
-              ["blur", t("cv.blur"), 0, 30, 0],
-            ] as const).map(([key, label, min, max, base]) => {
-              const v = (el[key] as number | undefined) ?? base;
-              const pct = key === "blur" ? `${Math.round(v)} px` : `${Math.round(v * 100)}%`;
-              return (
-                <label key={key} className="block">
-                  <span className="flex justify-between">
-                    <span>{label}</span>
-                    <span className="tabular-nums text-muted-foreground">{pct}</span>
-                  </span>
-                  <span className="mt-1 flex items-center gap-1">
-                    <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { [key]: Math.max(min, +(v - (key === "blur" ? 1 : 0.1)).toFixed(2)) })} aria-label={`${label} −`}>
-                      <Minus />
-                    </Button>
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      step={key === "blur" ? 1 : 0.01}
-                      value={v}
-                      onChange={(e) => live(el.id, { [key]: Number(e.target.value) })}
-                      onPointerUp={settle}
-                      onKeyUp={settle}
-                      onBlur={settle}
-                      className="min-w-0 flex-1"
-                      aria-label={label}
+            {dockOpen && (
+              <div>
+                {el?.kind === "text" && (
+                  <DockRow
+                    id="text"
+                    label={t("cv.text")}
+                    aside={
+                      <>
+                        <DockAction onClick={applyTextAll} title={t("dock.applyAllHint")}>{t("dock.applyAll")}</DockAction>
+                        <DockAction onClick={() => patchEl(el.id, { tracking: undefined, lh: undefined, italic: undefined, upper: undefined, stroke: undefined, weight: undefined, align: undefined })}>{t("dock.resetAll")}</DockAction>
+                      </>
+                    }
+                    more={
+                      <>
+                        <DockSlider className="max-w-80" label={t("dock.tracking")} value={el.tracking ?? 0} min={-0.1} max={0.5} step={0.005} format={(v) => v.toFixed(3)} onLive={(v) => live(el.id, { tracking: v || undefined })} onCommit={settle} />
+                        <span className="flex items-center gap-2 text-xs">
+                          <span className="text-muted-foreground">{t("cv.bgColor")}</span>
+                          {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
+                        </span>
+                      </>
+                    }
+                  >
+                    <DockPick
+                      label={t("cv.align")}
+                      value={el.align ?? "left"}
+                      onPick={(v) => patchEl(el.id, { align: v === "left" ? undefined : v })}
+                      options={[
+                        { v: "left", label: <AlignLeft />, title: "←" },
+                        { v: "center", label: <AlignCenter />, title: "↔" },
+                        { v: "right", label: <AlignRight />, title: "→" },
+                      ]}
                     />
-                    <Button variant="ghost" size="icon-sm" onClick={() => patchEl(el.id, { [key]: Math.min(max, +(v + (key === "blur" ? 1 : 0.1)).toFixed(2)) })} aria-label={`${label} +`}>
-                      <Plus />
-                    </Button>
-                  </span>
-                </label>
-              );
-            })}
-            <div className="space-y-1">
-              <Button variant={cropping === el.id ? "default" : "outline"} size="sm" className="w-full" onClick={() => (cropping === el.id ? doneCrop() : startCrop(el.id))} disabled={!el.src}>
-                <Move /> {cropping === el.id ? t("cv.cropDone") : t("cv.crop")}
-              </Button>
-              <label className="flex items-center gap-2">
-                <span className="w-12 shrink-0">{t("cv.cropZoom")}</span>
-                <input
-                  type="range" min={1} max={4} step={0.01} value={el.crop ?? 1}
-                  onChange={(ev) => (cropping === el.id ? zoomCrop(+ev.target.value) : setDraft({ ...cur, els: cur.els.map((x) => (x.id === el.id ? { ...x, crop: +ev.target.value, fit: "cover" } : x)) }))}
-                  onPointerUp={() => cropping !== el.id && draft && commit(draft)}
-                  className="min-w-0 flex-1" aria-label={t("cv.cropZoom")}
-                />
-                <span className="w-10 text-right tabular-nums">{Math.round((el.crop ?? 1) * 100)}%</span>
-              </label>
-              {cropping === el.id && <p className="text-muted-foreground">{t("cv.cropHint")}</p>}
-            </div>
-            <div>
-              <span>{t("cv.framing")}</span>
-              <div className="mt-1 grid grid-cols-3 gap-1">
-                {["0% 0%", "50% 0%", "100% 0%", "0% 50%", "50% 50%", "100% 50%", "0% 100%", "50% 100%", "100% 100%"].map((p) => (
-                  <button key={p} type="button" onClick={() => patchEl(el.id, { pos: p, fit: "cover" })} className={cn("h-7 border border-border", (el.pos ?? "50% 50%") === p && "bg-foreground")} aria-label={p} title={p} />
-                ))}
-              </div>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                <Button variant={el.fit !== "contain" ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { fit: "cover" })}>
-                  {t("cv.fill")}
-                </Button>
-                <Button variant={el.fit === "contain" ? "secondary" : "ghost"} size="sm" onClick={() => patchEl(el.id, { fit: "contain" })}>
-                  {t("cv.fitIn")}
-                </Button>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" className="w-full" onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>
-              <ImagePlus /> {t("cv.replace")}
-            </Button>
-          </aside>
-        )}
-      </div>
+                    <DockSep />
+                    <DockPick label={t("cv.upper")} value={el.upper ? "up" : "no"} onPick={(v) => patchEl(el.id, { upper: v === "up" || undefined })} options={[{ v: "no", label: t("dock.normal") }, { v: "up", label: t("dock.caps") }]} />
+                    <DockSep />
+                    <DockToggles
+                      items={[
+                        { label: t("cv.italic"), on: !!el.italic, onClick: () => patchEl(el.id, { italic: !el.italic || undefined }) },
+                        { label: t("cv.outline"), on: !!el.stroke, onClick: () => patchEl(el.id, { stroke: !el.stroke || undefined }) },
+                      ]}
+                    />
+                  </DockRow>
+                )}
 
-      {/* colours (brand kit) */}
-      <div className="grid gap-2 border border-border bg-background p-2 text-xs sm:grid-cols-[auto_1fr] sm:items-center">
-        <select className="h-8 border border-border bg-background px-1" value={kitId} onChange={(e) => setKitId(e.target.value)} aria-label={t("cv.kit")}>
-          <option value="">{t("cv.kitDeck")}</option>
-          {kits.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.title}
-            </option>
-          ))}
-        </select>
-        <div className="flex flex-wrap items-center gap-3">
-          {!el && (
-            <span className="flex items-center gap-2">
-              <span className="label-xs text-muted-foreground">{t("cv.pageBg")}</span>
-              {swatches((c) => commit({ ...cur, bg: c || "#111111" }), cur.bg)}
-            </span>
-          )}
-          {el && el.kind !== "image" && el.kind !== "html" && (
-            <span className="flex items-center gap-2">
-              <span className="label-xs text-muted-foreground">{el.kind === "box" ? t("cv.fillColor") : editing === el.id ? t("cv.textColorPart") : t("cv.textColor")}</span>
-              {swatches((c) => {
-                if (el.kind === "text" && editing === el.id && c && colorRun(c)) return;
-                patchEl(el.id, el.kind === "box" ? { bg: c || undefined } : { color: c || undefined });
-              }, el.kind === "box" ? el.bg : el.color)}
-            </span>
-          )}
-          {el && el.kind !== "box" && (
-            <span className="flex items-center gap-2">
-              <span className="label-xs text-muted-foreground">{t("cv.bgColor")}</span>
-              {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
-            </span>
-          )}
-        </div>
-      </div>
-      {/* layers: every element, top first, to reach anything that is covered or locked */}
-      <div className="border border-border bg-background text-xs">
-        <button type="button" onClick={() => setLayersOpen((v) => !v)} className="flex w-full items-center gap-2 px-2 py-2 text-left">
-          <Layers className="size-4" /> <span className="label-xs">{t("cv.layers")}</span>
-          <span className="text-muted-foreground">· {cur.els.length}</span>
-          <span className="ml-auto text-muted-foreground">{layersOpen ? "−" : "+"}</span>
-        </button>
-        {layersOpen && (
-          <ul className="max-h-64 overflow-y-auto border-t border-border">
-            {[...cur.els]
-              .sort((a, b) => (b.z ?? 1) - (a.z ?? 1))
-              .map((e, i, arr) => (
-                <li key={e.id} className={cn("flex items-center gap-2 border-b border-border px-2 py-1 last:border-b-0", sel === e.id && "bg-accent")}>
-                  <button type="button" onClick={() => (setSel(e.id), setEditing(null))} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
-                    <span className="grid size-7 shrink-0 place-items-center overflow-hidden border border-border" style={{ background: e.kind === "box" ? e.bg : e.kind === "text" ? (e.bg ?? cur.bg) : undefined }}>
-                      {e.kind === "image" && e.src ? <img src={e.src} alt="" className="size-full object-cover" /> : e.kind === "text" ? <span style={{ color: e.color, fontFamily: e.font }}>Aa</span> : e.kind === "html" ? <span className="text-muted-foreground">◇</span> : null}
+                {deckKit && (
+                  <DockRow
+                    id="kitfonts"
+                    label={t("dock.kitFonts")}
+                    aside={
+                      <>
+                        <DockAction onClick={deckKit.linkDeck} disabled={!FONT_ROLES.some((r) => kf[r])} title={t("dock.linkAllHint")}>{t("dock.linkAll")}</DockAction>
+                        <DockAction onClick={deckKit.fromDeck} disabled={!deckKit.deckFonts.length} title={t("dock.kitFromDeckHint")}>{t("dock.kitFromDeck")}</DockAction>
+                      </>
+                    }
+                    more={
+                      <span className="max-w-xl text-xs text-muted-foreground">
+                        {t("dock.linkAllHint")}. {t("dock.kitFromDeckHint")}.
+                      </span>
+                    }
+                  >
+                    {FONT_ROLES.map((r) => (
+                      <span key={r} className="flex items-baseline gap-2">
+                        <span className="text-xs text-muted-foreground">{t(ROLE_KEY[r])}</span>
+                        <DockSelect
+                          label={t(ROLE_KEY[r])}
+                          value={kf[r] ?? ""}
+                          onChange={(v) => deckKit.set({ ...kf, [r]: v || undefined })}
+                          options={[{ v: "", label: "—" }, ...[...new Set([...(kf[r] ? [kf[r]!] : []), ...deckKit.deckFonts, ...fonts])].map((f) => ({ v: f, label: f, font: f }))]}
+                        />
+                        <span className="label-xs tabular-nums text-muted-foreground">{t("dock.uses", { n: deckKit.uses[r] })}</span>
+                      </span>
+                    ))}
+                  </DockRow>
+                )}
+
+                {el?.kind === "image" && (
+                  <DockRow
+                    id="image"
+                    label={t("cv.image")}
+                    aside={
+                      <>
+                        <DockAction onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>{t("cv.replace")}</DockAction>
+                        <DockAction onClick={() => (cropping === el.id ? doneCrop() : startCrop(el.id))} disabled={!el.src}>{cropping === el.id ? t("cv.cropDone") : t("cv.crop")}</DockAction>
+                      </>
+                    }
+                    more={
+                      <>
+                        <DockSlider
+                          className="max-w-72"
+                          label={t("cv.cropZoom")}
+                          value={el.crop ?? 1}
+                          min={1}
+                          max={4}
+                          format={(v) => `${Math.round(v * 100)}%`}
+                          onLive={(v) => (cropping === el.id ? zoomCrop(v) : live(el.id, { crop: v, fit: "cover" }))}
+                          onCommit={() => cropping !== el.id && settle()}
+                        />
+                        <span className="flex items-center gap-2 text-xs">
+                          <span className="text-muted-foreground">{t("cv.framing")}</span>
+                          <span className="grid grid-cols-3 gap-px border border-border bg-border">
+                            {["0% 0%", "50% 0%", "100% 0%", "0% 50%", "50% 50%", "100% 50%", "0% 100%", "50% 100%", "100% 100%"].map((p) => (
+                              <button key={p} type="button" onClick={() => patchEl(el.id, { pos: p, fit: "cover" })} className={cn("size-4 bg-background", (el.pos ?? "50% 50%") === p && "bg-foreground")} aria-label={p} title={p} />
+                            ))}
+                          </span>
+                        </span>
+                        {cropping === el.id && <span className="text-xs text-muted-foreground">{t("cv.cropHint")}</span>}
+                      </>
+                    }
+                  >
+                    <DockPick value={el.gray ? "gray" : "color"} onPick={(v) => patchEl(el.id, { gray: v === "gray" || undefined })} options={[{ v: "color", label: t("cv.color") }, { v: "gray", label: t("cv.gray") }]} />
+                    <DockSep />
+                    <DockPick value={el.fit === "contain" ? "contain" : "cover"} onPick={(v) => patchEl(el.id, { fit: v })} options={[{ v: "cover", label: t("cv.fill") }, { v: "contain", label: t("cv.fitIn") }]} />
+                  </DockRow>
+                )}
+
+                {el?.kind === "image" && (
+                  <DockRow
+                    id="adjust"
+                    label={t("dock.adjust")}
+                    aside={<DockAction onClick={() => patchEl(el.id, { gray: undefined, bri: undefined, con: undefined, sat: undefined, blur: undefined })}>{t("dock.resetAll")}</DockAction>}
+                    more={<DockSlider className="max-w-72" label={t("cv.blur")} value={el.blur ?? 0} min={0} max={30} step={1} format={(v) => `${v}px`} onLive={(v) => live(el.id, { blur: v || undefined })} onCommit={settle} />}
+                  >
+                    {([
+                      ["bri", t("cv.brightness")],
+                      ["con", t("cv.contrast")],
+                      ["sat", t("cv.saturation")],
+                    ] as const).map(([key, label]) => (
+                      <DockSlider key={key} label={label} value={el[key] ?? 1} min={0} max={2} format={(v) => v.toFixed(1)} onLive={(v) => live(el.id, { [key]: v === 1 ? undefined : v })} onCommit={settle} />
+                    ))}
+                  </DockRow>
+                )}
+
+                {el && (
+                  <DockRow
+                    id="measures"
+                    label={t("dock.measures")}
+                    more={
+                      <>
+                        {(["x", "y", "w", "h"] as const).map((key) => (
+                          <label key={key} className="flex items-center gap-2 text-xs">
+                            <span className="uppercase text-muted-foreground">{key}</span>
+                            <input
+                              type="number"
+                              value={Math.round(el[key])}
+                              onChange={(ev) => Number.isFinite(+ev.target.value) && patchEl(el.id, { [key]: key === "w" || key === "h" ? Math.max(20, +ev.target.value) : +ev.target.value })}
+                              className="h-7 w-20 border border-border bg-background px-1 text-center tabular-nums"
+                              aria-label={key}
+                              disabled={el.lock}
+                            />
+                          </label>
+                        ))}
+                      </>
+                    }
+                  >
+                    <DockSlider label={t("cv.opacity")} value={el.opacity ?? 1} min={0} max={1} format={(v) => `${Math.round(v * 100)}%`} onLive={(v) => live(el.id, { opacity: v >= 1 ? undefined : v })} onCommit={settle} />
+                    <DockSlider label={t("dock.rotation")} value={el.rot ?? 0} min={-180} max={180} step={1} format={(v) => `${v}°`} onLive={(v) => live(el.id, { rot: v || undefined })} onCommit={settle} />
+                  </DockRow>
+                )}
+
+                <DockRow
+                  id="color"
+                  label={t("cv.color")}
+                  aside={
+                    <DockSelect
+                      label={t("cv.kit")}
+                      value={kitId}
+                      onChange={setKitId}
+                      options={[{ v: "", label: t("cv.kitDeck") }, ...kits.map((k) => ({ v: k.id, label: k.title }))]}
+                    />
+                  }
+                  more={
+                    el && el.kind !== "box" && el.kind !== "text" ? (
+                      <span className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground">{t("cv.bgColor")}</span>
+                        {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
+                      </span>
+                    ) : undefined
+                  }
+                >
+                  {!el ? (
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-muted-foreground">{t("cv.pageBg")}</span>
+                      {swatches((c) => commit({ ...cur, bg: c || "#111111" }), cur.bg)}
                     </span>
-                    <span className={cn("truncate", e.lock && "text-muted-foreground")}>{layerName(e)}</span>
-                    {e.opacity != null && <span className="text-muted-foreground tabular-nums">{Math.round(e.opacity * 100)}%</span>}
-                  </button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, 1)} disabled={i === 0} aria-label={t("cv.up")} title={t("cv.up")}>
-                    <ArrowUp />
-                  </Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, -1)} disabled={i === arr.length - 1} aria-label={t("cv.down")} title={t("cv.down")}>
-                    <ArrowDown />
-                  </Button>
-                  <Button variant="ghost" size="icon-sm" onClick={() => patchEl(e.id, { lock: !e.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
-                    {e.lock ? <Lock /> : <LockOpen />}
-                  </Button>
-                </li>
-              ))}
-          </ul>
-        )}
-      </div>
-      <p className="label-xs text-muted-foreground">{t("cv.hint")}</p>
+                  ) : el.kind === "image" ? (
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-muted-foreground">{t("cv.bgColor")}</span>
+                      {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-muted-foreground">{el.kind === "html" ? t("cv.drawColor") : el.kind === "box" ? t("cv.fillColor") : editing === el.id ? t("cv.textColorPart") : t("cv.textColor")}</span>
+                      {swatches((c) => {
+                        if (el.kind === "text" && editing === el.id && c && colorRun(c)) return;
+                        patchEl(el.id, el.kind === "box" ? { bg: c || undefined } : { color: c || undefined });
+                      }, el.kind === "box" ? el.bg : el.color)}
+                    </span>
+                  )}
+                </DockRow>
+
+                {/* layers: every element, top first, to reach anything that is covered or locked */}
+                <DockRow
+                  id="layers"
+                  label={t("cv.layers")}
+                  more={
+                    <div className="w-full">
+                      <ul className="max-h-56 overflow-y-auto border-y border-border">
+                        {[...cur.els]
+                          .sort((a, b) => (b.z ?? 1) - (a.z ?? 1))
+                          .map((e, i, arr) => (
+                            <li key={e.id} className={cn("flex items-center gap-2 border-b border-border px-2 py-1 text-xs last:border-b-0", sel === e.id && "bg-accent")}>
+                              <button type="button" onClick={() => (setSel(e.id), setEditing(null))} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
+                                <span className="grid size-7 shrink-0 place-items-center overflow-hidden border border-border" style={{ background: e.kind === "box" ? e.bg : e.kind === "text" ? (e.bg ?? cur.bg) : undefined }}>
+                                  {e.kind === "image" && e.src ? <img src={e.src} alt="" className="size-full object-cover" /> : e.kind === "text" ? <span style={{ color: e.color, fontFamily: e.font }}>Aa</span> : e.kind === "html" ? <span className="text-muted-foreground">◇</span> : null}
+                                </span>
+                                <span className={cn("truncate", e.lock && "text-muted-foreground")}>{layerName(e)}</span>
+                                {e.opacity != null && <span className="text-muted-foreground tabular-nums">{Math.round(e.opacity * 100)}%</span>}
+                              </button>
+                              <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, 1)} disabled={i === 0} aria-label={t("cv.up")} title={t("cv.up")}>
+                                <ArrowUp />
+                              </Button>
+                              <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, -1)} disabled={i === arr.length - 1} aria-label={t("cv.down")} title={t("cv.down")}>
+                                <ArrowDown />
+                              </Button>
+                              <Button variant="ghost" size="icon-sm" onClick={() => patchEl(e.id, { lock: !e.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
+                                {e.lock ? <Lock /> : <LockOpen />}
+                              </Button>
+                            </li>
+                          ))}
+                      </ul>
+                      <p className="label-xs mt-2 text-muted-foreground">{t("cv.hint")}</p>
+                    </div>
+                  }
+                >
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Layers className="size-4" /> {cur.els.length} · {el ? layerName(el) : t("dock.nothingSelected")}
+                  </span>
+                </DockRow>
+              </div>
+            )}
+          </div>
+        );
+        return dock ? createPortal(dockBody, dock) : <div className="border-t border-foreground pt-3">{dockBody}</div>;
+      })()}
 
       <input
         ref={fileIn}

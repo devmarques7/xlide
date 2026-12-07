@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
-import { CANVAS_H, CANVAS_W, canvasFonts, ElBody, richText, sanitize, textStyle } from "./canvas";
+import { CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlInk, richText, sanitize, textStyle } from "./canvas";
 
 /* ───────── Responsive flow for canvas slides ─────────
    A canvas slide is drawn on a fixed 1920×1080 page. On a phone (or any tall / narrow box)
@@ -150,7 +150,7 @@ function HtmlFit({ el, lang, frame }: { el: CanvasEl; lang: Locale; frame: Frame
     <div ref={box} style={{ width: "100%", maxWidth: el.w, height: el.h * k, position: "relative", overflow: "hidden", opacity: el.opacity, ...place(el, frame) }}>
       {k > 0 && (
         <div className="xs-cv-html-fit" data-l={lang} style={{ position: "absolute", left: 0, top: 0, width: el.w, height: el.h, transform: `scale(${k})`, transformOrigin: "0 0", background: el.bg }}>
-          <div className="xs-cv-html" dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
+          <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
         </div>
       )}
     </div>
@@ -250,7 +250,7 @@ export function CanvasFlow({ canvas, lang, fallback, minHeight, padBottom }: { c
   }, [canvas.els, lang, fallback]);
   const photo = bg.find((e) => e.kind === "image" && e.src);
   return (
-    <div className="xs-flow" data-l={lang} style={{ background: canvas.bg ?? "#111", minHeight, containerType: "inline-size" }}>
+    <div className="xs-flow" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", minHeight, containerType: "inline-size" }}>
       {bg.map((e) => (
         <div key={e.id} className="xs-flow-bg" style={{ opacity: e.opacity, background: e.kind === "box" ? e.bg : undefined }}>
           {e === photo && <ElBody el={e} lang={lang} fallback={fallback} />}

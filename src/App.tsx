@@ -16,6 +16,7 @@ import Boards from "@/pages/Boards";
 import Dashboard from "@/pages/Dashboard";
 import Editor from "@/pages/Editor";
 import Identity from "@/pages/Identity";
+import Graphics from "@/pages/Graphics";
 import Login from "@/pages/Login";
 import Music from "@/pages/Music";
 import Present from "@/pages/Present";
@@ -78,6 +79,7 @@ export default function App() {
           <Route path="/boards" element={<RequireCode><Boards /></RequireCode>} />
           <Route path="/b/:id" element={<RequireCode><BoardPage /></RequireCode>} />
           <Route path="/identity" element={<RequireCode><Identity /></RequireCode>} />
+          <Route path="/elementos" element={<RequireCode><Graphics /></RequireCode>} />
           <Route path="/p/:id" element={<RequireCode><Editor /></RequireCode>} />
           <Route path="/present/:id" element={<RequireCode><Present /></RequireCode>} />
           <Route path="/audit" element={<RequireCode><Audit /></RequireCode>} />

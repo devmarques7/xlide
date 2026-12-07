@@ -1,5 +1,5 @@
 import {
-  ArrowUpRight, AudioLines, CalendarDays, ChevronDown, Clock, FileText, Folder, Home, LayoutGrid, ListOrdered, type LucideIcon, Map as MapIcon,
+  ArrowUpRight, Asterisk, AudioLines, CalendarDays, ChevronDown, Clock, FileText, Folder, Home, LayoutGrid, ListOrdered, type LucideIcon, Map as MapIcon,
   Monitor, Moon, Music2, PaintBucket, Palette, Plus, Presentation, Radio, Settings, Shapes, SlidersHorizontal, Sun, Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -37,6 +37,7 @@ export const NAV: Group[] = [
     key: "nav.group.studio",
     items: [
       { to: "/v2/kit.html", key: "nav.kit", icon: PaintBucket },
+      { to: "/elementos", key: "nav.graphics", icon: Asterisk },
       { to: "/v2/estudio.html", key: "nav.songEditor", icon: AudioLines },
       { to: "/music", key: "nav.music", icon: SlidersHorizontal },
     ],

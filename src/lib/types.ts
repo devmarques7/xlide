@@ -61,6 +61,9 @@ export interface SlideItem {
 }
 
 /** One element of a free canvas slide (layout "art"), in px on a 1920×1080 page. */
+export type FontRole = "heading" | "body" | "accent";
+export const FONT_ROLES: FontRole[] = ["heading", "body", "accent"];
+
 export interface CanvasEl {
   id: string;
   /** text = editable copy · image = photo frame · box = colour block · html = drawn block (logo, grid, mockup). */
@@ -77,6 +80,8 @@ export interface CanvasEl {
   /** Text (per language). */
   text?: LText;
   font?: string;
+  /** Linked to the deck kit: the font follows identity.fonts[role] (font keeps the last family as fallback). */
+  fontRole?: FontRole;
   size?: number;
   weight?: number;
   italic?: boolean;
@@ -188,7 +193,8 @@ export interface BrandTheme {
  *  O MCP lê tudo (get_deck_identity) para construir slides coerentes. */
 export interface DeckIdentity {
   palette?: { hex: string; name?: string; role?: "primary" | "background" | "text" | "accent" | "support" }[];
-  fonts?: { heading?: string; body?: string };
+  /** heading = títulos, body = texto, accent = destaque (ex.: serifada itálica). Textos do canvas ligados a um papel (fontRole) trocam junto. */
+  fonts?: { heading?: string; body?: string; accent?: string };
   references?: { url: string; note?: string }[];
   /** Tom e estilo em poucas palavras (ex.: "editorial, sóbrio, muito respiro"). */
   mood?: string;

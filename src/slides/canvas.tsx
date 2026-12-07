@@ -48,7 +48,10 @@ export function sanitize(html: string): string {
 
 export function textStyle(el: CanvasEl): CSSProperties {
   return {
-    fontFamily: el.font ? `"${el.font}", Arial, sans-serif` : undefined,
+    // linked to the deck kit: the role's font when the deck has one, else the last family picked
+    fontFamily: el.fontRole
+      ? `var(--idf-${el.fontRole === "heading" ? "head" : el.fontRole}, ${el.font ? `"${el.font}"` : "inherit"}), Arial, sans-serif`
+      : el.font ? `"${el.font}", Arial, sans-serif` : undefined,
     fontSize: el.size ?? 48,
     fontWeight: el.weight ?? 500,
     fontStyle: el.italic ? "italic" : undefined,
@@ -145,6 +148,13 @@ export function imageFilter(el: CanvasEl): string | undefined {
   return f.length ? f.join(" ") : undefined;
 }
 
+/** Drawn blocks (graphic elements) paint with currentColor = el.color; --xg-bg is the colour behind
+ *  them (frame fill, else the page background set on .xs-cv) for knock-out details. */
+export function htmlInk(el: CanvasEl): CSSProperties | undefined {
+  if (!el.color && !el.bg) return undefined;
+  return { color: el.color, ...(el.bg && { ["--xg-bg" as string]: el.bg }) } as CSSProperties;
+}
+
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
@@ -172,7 +182,7 @@ export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Lo
         <span>＋</span>
       </div>
     );
-  if (el.kind === "html") return <div className="xs-cv-html" dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />;
+  if (el.kind === "html") return <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />;
   return null;
 }
 
@@ -194,7 +204,7 @@ export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: {
     <div ref={ref} className={flow ? "xs-art xs-art-flow" : "xs-art"}>
       {flow && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} minHeight="100%" padBottom={padBottom} />}
       {!flow && fit.k > 0 && (
-        <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
+        <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
           {[...canvas.els]
             .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
             .map((el) => (

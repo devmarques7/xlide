@@ -167,13 +167,13 @@ export function IdentityPanel({ deck, slide, onChange, onSlide }: { deck: Presen
       <Separator />
       <section className="flex flex-col gap-2">
         <Label>{t("id.type")}</Label>
-        {(["heading", "body"] as const).map((k) => (
+        {(["heading", "body", "accent"] as const).map((k) => (
           <div key={k} className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">{t(k === "heading" ? "id.heading" : "id.body")}</span>
+            <span className="text-xs text-muted-foreground">{t(k === "heading" ? "id.heading" : k === "body" ? "id.body" : "id.accentFont")}</span>
             <Input
               defaultValue={id.fonts?.[k] ?? ""}
               key={id.fonts?.[k] ?? k}
-              placeholder={k === "heading" ? "Fraunces" : "General Sans"}
+              placeholder={k === "heading" ? "Fraunces" : k === "body" ? "General Sans" : "Instrument Serif"}
               onBlur={(e) => set({ fonts: { ...id.fonts, [k]: e.target.value.trim() || undefined } })}
             />
           </div>

@@ -158,6 +158,14 @@
     font-weight: 500;
   }
   .pb-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  /* Edit dock slider: hairline track + round knob (type-tester look) */
+  .xs-range { appearance: none; -webkit-appearance: none; background: transparent; height: 18px; cursor: pointer; }
+  .xs-range::-webkit-slider-runnable-track { height: 1px; background: var(--foreground); }
+  .xs-range::-moz-range-track { height: 1px; background: var(--foreground); }
+  .xs-range::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; margin-top: -6px; border-radius: 9999px; border: 1.5px solid var(--foreground); background: var(--background); }
+  .xs-range::-moz-range-thumb { width: 10px; height: 10px; border-radius: 9999px; border: 1.5px solid var(--foreground); background: var(--background); }
+  .xs-range:focus-visible { outline: none; }
+  .xs-range:focus-visible::-webkit-slider-thumb { background: var(--foreground); }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }

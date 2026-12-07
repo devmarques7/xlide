@@ -9,7 +9,7 @@
     "Início": ["Home", "Start"], "Arquivos": ["Files", "Bestanden"], "Pastas": ["Folders", "Mappen"], "Meus arquivos": ["My files", "Mijn bestanden"],
     "Slides": ["Slides", "Dia's"], "Estúdio": ["Studio", "Studio"], "Culto": ["Service", "Dienst"], "Ideias": ["Ideas", "Ideeën"], "Igreja": ["Church", "Kerk"],
     "Músicas": ["Songs", "Liederen"], "Decks": ["Decks", "Decks"], "Fundos de avisos": ["Announcement backgrounds", "Mededelingsachtergronden"], "Modelos": ["Templates", "Sjablonen"],
-    "Fundos e fontes": ["Backgrounds & fonts", "Achtergronden & lettertypes"], "Testar um slide": ["Try a slide", "Dia uitproberen"], "Editor de música": ["Song editor", "Liededitor"],
+    "Fundos e fontes": ["Backgrounds & fonts", "Achtergronden & lettertypes"], "Elementos gráficos": ["Graphic elements", "Grafische elementen"], "Testar um slide": ["Try a slide", "Dia uitproberen"], "Editor de música": ["Song editor", "Liededitor"],
     "Agenda": ["Calendar", "Agenda"], "Programa": ["Run sheet", "Programma"], "Ao vivo": ["Live", "Live"], "Tela do projetor": ["Projector screen", "Beamerscherm"], "Relatório": ["Report", "Rapport"],
     "Boards": ["Boards", "Borden"], "Brand kits": ["Brand kits", "Merkkits"], "Equipe e acesso": ["Team & access", "Team & toegang"], "Configurações": ["Settings", "Instellingen"], "Criar": ["Create", "Maken"], "Menu": ["Menu", "Menu"],
     "Avisos": ["Announcements", "Mededelingen"], "Pregação": ["Sermons", "Preken"], "Início do culto": ["Service opening", "Begin dienst"], "Oração": ["Prayer", "Gebed"], "Versículos": ["Verses", "Verzen"],
