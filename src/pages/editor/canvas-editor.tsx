@@ -423,6 +423,33 @@ export function CanvasEditor({
                 </Button>
               </>
             )}
+            <span className="mx-1 h-6 w-px bg-border" />
+            {/* opacity: slider (live preview, one undo step) + quick steps */}
+            <label className="flex items-center gap-1.5 text-xs" title={t("cv.opacity")}>
+              <span className="label-xs text-muted-foreground">{t("cv.opacity")}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round((el.opacity ?? 1) * 100)}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  setDraft({ ...cur, els: cur.els.map((x) => (x.id === el.id ? { ...x, opacity: v >= 1 ? undefined : v } : x)) });
+                }}
+                onPointerUp={() => draft && commit(draft)}
+                onKeyUp={() => draft && commit(draft)}
+                onBlur={() => draft && commit(draft)}
+                className="w-24"
+                aria-label={t("cv.opacity")}
+              />
+              <span className="w-9 tabular-nums">{Math.round((el.opacity ?? 1) * 100)}%</span>
+            </label>
+            {[25, 50, 75, 100].map((v) => (
+              <Button key={v} variant={Math.round((el.opacity ?? 1) * 100) === v ? "secondary" : "ghost"} size="sm" className="px-1.5 tabular-nums" onClick={() => patchEl(el.id, { opacity: v === 100 ? undefined : v / 100 })}>
+                {v}
+              </Button>
+            ))}
             <span className="ml-auto" />
             <Button variant="ghost" size="icon-sm" onClick={() => restack(el.id, true)} aria-label={t("cv.front")} title={t("cv.front")}>
               <ArrowUpToLine />
