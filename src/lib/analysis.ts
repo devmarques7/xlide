@@ -16,6 +16,7 @@ const CAPACITY: Record<Layout, number> = {
   reel: 40,
   moodboard: 50,
   lyrics: 30,
+  art: 100000,
   "pitch-cover": 30,
   "pitch-statement": 70,
   "pitch-numbers": 40,

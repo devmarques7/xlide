@@ -1,5 +1,5 @@
 import { ArrowUpRight, CornerDownRight } from "lucide-react";
-import { type CSSProperties, useEffect } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { LogoGlyph } from "@/components/logo";
 import { ICONS } from "@/lib/icons";
 import { tx, type Locale, type LText, type Slide } from "@/lib/types";
@@ -70,12 +70,12 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
       }
       lang={lang}
     >
-      <Layout s={slide} T={T} />
+      <Layout s={slide} T={T} lang={lang} />
     </div>
   );
 }
 
-type LayoutProps = { s: Slide; T: (v: LText | undefined) => string };
+type LayoutProps = { s: Slide; T: (v: LText | undefined) => string; lang?: Locale };
 
 function Lines({ text }: { text: string }) {
   return (
@@ -497,6 +497,45 @@ function Moodboard({ s, T }: LayoutProps) {
   );
 }
 
+/** Art canvas: the slide's HTML/CSS drawn on a 1920×1080 page, scaled to fit. No scripts run
+ *  (sandboxed). Copy in several languages lives in the same HTML as <span lang="pt">…</span>;
+ *  only the current language shows. */
+const ART_W = 1920;
+const ART_H = 1080;
+function artDoc(html: string, lang: string) {
+  const hide = ["pt", "en", "nl"].map((l) => `[data-l="${l}"] [lang]:not([lang="${l}"]):not(html)`).join(",");
+  return `<!doctype html><html data-l="${lang}" lang="${lang}"><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0}html,body{width:${ART_W}px;height:${ART_H}px;overflow:hidden}${hide}{display:none!important}</style></head><body>${html}</body></html>`;
+}
+function Art({ s, T, lang }: LayoutProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ k: 0, x: 0, y: 0 });
+  const html = T(s.body);
+  const doc = useMemo(() => artDoc(html, lang ?? "pt"), [html, lang]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const k = Math.min(el.clientWidth / ART_W, el.clientHeight / ART_H) || 0;
+      setFit({ k, x: (el.clientWidth - ART_W * k) / 2, y: (el.clientHeight - ART_H * k) / 2 });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="xs-art">
+      {fit.k > 0 && (
+        <iframe
+          title={T(s.title) || "art"}
+          srcDoc={doc}
+          sandbox=""
+          tabIndex={-1}
+          style={{ width: ART_W, height: ART_H, transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}
+        />
+      )}
+    </div>
+  );
+}
+
 const LAYOUT_COMPONENTS: Record<Slide["layout"], (p: LayoutProps) => React.ReactElement> = {
   aura: Aura,
   cover: Cover,
@@ -512,6 +551,7 @@ const LAYOUT_COMPONENTS: Record<Slide["layout"], (p: LayoutProps) => React.React
   reel: Reel,
   moodboard: Moodboard,
   lyrics: Lyrics,
+  art: Art,
   "pitch-cover": PitchCover,
   "pitch-statement": PitchStatement,
   "pitch-numbers": PitchNumbers,

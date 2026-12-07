@@ -136,6 +136,12 @@ export const LAYOUT_FIELDS: Record<Layout, { fields: FieldDef[]; items?: (ItemKe
       { key: "images", label: "editor.fields.imageSlots" },
     ],
   },
+  art: {
+    fields: [
+      { key: "title", label: "editor.fields.artName" },
+      { key: "body", label: "editor.fields.artHtml", multiline: true },
+    ],
+  },
   lyrics: {
     fields: [
       { key: "title", label: "editor.fields.lyricLines", multiline: true },

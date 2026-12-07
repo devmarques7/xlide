@@ -650,3 +650,23 @@
 /* Fontes da identidade do deck (Deck → Identidade): títulos e texto em qualquer modelo; rótulos seguem mono. */
 .xs.has-idf { font-family: var(--idf-body, var(--font-sans)), var(--font-sans); }
 .xs.has-idf :is(h1, h2, h3, [class*="-title"], .xs-value, .br-title, .br-text-lead, .br-stat strong) { font-family: var(--idf-head, var(--idf-body, inherit)), var(--font-sans); }
+
+/* Art canvas (layout "art"): free HTML/CSS on a 1920×1080 page, scaled to the slide. */
+.xs[data-layout="art"] {
+  padding: 0;
+  background: #111;
+}
+.xs-art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.xs-art iframe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  background: transparent;
+}

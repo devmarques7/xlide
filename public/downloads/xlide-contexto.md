@@ -99,6 +99,7 @@ Campos de texto (por língua): `eyebrow`, `title`, `subtitle`, `body`, `cta`. Es
 | `moodboard` | Painel de referências |
 | `contact` | Contato / encerramento |
 | `lyrics` | Letra de música |
+| `art` | Arte livre: o `body` é o HTML/CSS do slide inteiro (1920×1080, sem scripts). Textos por língua no mesmo HTML com `<span lang="pt">`, `lang="en"`, `lang="nl"`; só a língua escolhida aparece. Para guidelines, pôsteres e grids densos. |
 
 Fontes (`font`): `grotesk`, `serif`, `condensed`, `mono` ou o nome de qualquer família do catálogo (~2100, `search_fonts`) ou importada (`add_font`). Catálogo: `GET /api/fonts?q=&category=`.
 
