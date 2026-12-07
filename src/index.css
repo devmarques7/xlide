@@ -191,8 +191,11 @@ html body {
   line-height: 1.5;
 }
 
-/* Square system: no rounded corners anywhere, including third-party parts. */
-*, *::before, *::after {
+/* Square system: no rounded corners anywhere in the app UI, including third-party parts.
+   Slide content is the user's design (rounded phones, round avatars, pills): it keeps its own corners. */
+:where(:not(.xs-cv *, .xs-flow *, .xs-cv-html-fit *)),
+:where(:not(.xs-cv *, .xs-flow *, .xs-cv-html-fit *))::before,
+:where(:not(.xs-cv *, .xs-flow *, .xs-cv-html-fit *))::after {
   border-radius: 0 !important;
 }
 /* The one exception: profile badges are round, like the avatars they stand for. */
