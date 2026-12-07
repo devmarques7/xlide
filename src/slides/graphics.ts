@@ -1,9 +1,10 @@
+import { KIT_ICONS, kitSvg } from "./kit-icons";
 /* Biblioteca de elementos gráficos do XLIDE: SVGs desenhados em código, agrupados por estilo.
    Tudo usa currentColor: no canvas o elemento entra como bloco "html" e a cor vem de el.color,
    então o mesmo desenho serve em slide claro, escuro ou na cor da marca.
    Para criar um elemento novo: some um item em GRAPHICS (id único, estilo, nomes pt/en/nl, tags e o desenho). */
 
-export type GraphicStyle = "tecnico" | "geometrico" | "etiqueta" | "tipografico" | "dados" | "y2k" | "hifi" | "lockup";
+export type GraphicStyle = "tecnico" | "geometrico" | "etiqueta" | "tipografico" | "dados" | "y2k" | "hifi" | "lockup" | "kit";
 
 export const GRAPHIC_STYLES: { id: GraphicStyle; name: [string, string, string]; desc: [string, string, string] }[] = [
   {
@@ -40,6 +41,11 @@ export const GRAPHIC_STYLES: { id: GraphicStyle; name: [string, string, string];
     id: "hifi",
     name: ["Hi-fi · pictogramas", "Hi-fi · pictograms", "Hi-fi · pictogrammen"],
     desc: ["Aparelhos de som em formas chapadas: botões, grades, discos, fitas e painéis, com um ponto de acento.", "Audio devices as flat shapes: knobs, grilles, records, tapes and panels, with one accent dot.", "Audioapparaten als vlakke vormen: knoppen, roosters, platen, tapes en panelen, met één accentpunt."],
+  },
+  {
+    id: "kit",
+    name: ["Kit · pictogramas", "Kit · pictograms", "Kit · pictogrammen"],
+    desc: ["Ícones de kit de marca numa grade de 24: cheios para pessoas, produto e movimento; traço 1,8 para interface e informação.", "Brand-kit icons on a 24 grid: solid for people, product and motion; a 1.8 line for interface and info.", "Brandkit-iconen op een 24-raster: gevuld voor mensen, product en beweging; lijn 1,8 voor interface en info."],
   },
   {
     id: "lockup",
@@ -819,6 +825,9 @@ export const GRAPHICS: Graphic[] = [
   { id: "lk-rotate", style: "lockup", name: ["Letras giradas", "Rotated letters", "Gedraaide letters"], tags: "vertical monograma rotação", w: 120, h: 240, svg: svg(120, 240, T(24, 62, 56, "X", "start", 800) + T(0, 0, 56, "D", "start", 800, ' transform="translate(84 130) rotate(-90)"') + T(0, 0, 56, "L", "start", 800, ' transform="translate(84 182) rotate(-90)"') + T(0, 0, 56, "S", "start", 800, ' transform="translate(84 236) rotate(-90)"'), GROT) },
   { id: "lk-dash", style: "lockup", name: ["Nome com travessão", "Dashed name", "Naam met streep"], tags: "assinatura tipográfica lista", w: 300, h: 110, svg: svg(300, 110, T(0, 28, 26, "Xlide Studio", "start", 700) + T(0, 62, 26, "— Slides &", "start", 700) + T(0, 96, 26, "Ideas", "start", 700), GROT) },
 ];
+
+/* ══════════ KIT · PICTOGRAMAS (kit-icons.ts) ══════════ */
+GRAPHICS.push(...KIT_ICONS.map((i): Graphic => ({ id: `kit-${i.id}`, style: "kit", name: i.name, tags: `${i.tags} ${i.kind === "solid" ? "cheio sólido" : "traço linha"} ícone kit`, w: 24, h: 24, svg: kitSvg(i) })));
 
 /** Canvas element size for a graphic: keeps its ratio, longest side ≈ `max` px of the 1920×1080 page. */
 export function graphicSize(g: Graphic, max = 480) {

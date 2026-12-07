@@ -84,7 +84,7 @@ export function GraphicsPanel({ canvasOpen }: { canvasOpen: boolean }) {
 
   const insert = (g: Graphic) => {
     if (!canvasOpen) return void toast(t("assets.openCanvas"));
-    const { w, h } = graphicSize(g);
+    const { w, h } = graphicSize(g, g.style === "kit" ? 160 : 480);
     window.dispatchEvent(new CustomEvent(INSERT_EVENT, { detail: { id: "tmp", kind: "html", x: Math.round((CANVAS_W - w) / 2), y: Math.round((CANVAS_H - h) / 2), w, h, html: g.svg, color: ink } }));
   };
 
