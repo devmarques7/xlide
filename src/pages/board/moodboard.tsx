@@ -1339,6 +1339,8 @@ function GalleryBlock({ item: it, source, readOnly, editing, onEdit, onDoneEditi
   const [busy, setBusy] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
   const [over, setOver] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const clickTimer = useRef<number | null>(null);
   const imgs = it.images ?? [];
   const n = Math.max(1, it.count ?? 4);
   const cols = galleryCols(n), rows = Math.ceil(n / cols);
@@ -1433,15 +1435,57 @@ function GalleryBlock({ item: it, source, readOnly, editing, onEdit, onDoneEditi
               type="button"
               {...stop}
               disabled={readOnly}
-              onClick={() => file.current?.click()}
-              className="grid min-h-0 place-items-center border text-[12px] opacity-80 hover:opacity-100"
-              style={{ background: dark ? "#2c2e30" : "#f1eee8", borderColor: dark ? "#3a3c3e" : "#d9d4cb", color: muted }}
+              onClick={() => {
+                // Wait a beat: a double click changes the number of slots instead.
+                if (clickTimer.current) window.clearTimeout(clickTimer.current);
+                clickTimer.current = window.setTimeout(() => file.current?.click(), 260);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (clickTimer.current) window.clearTimeout(clickTimer.current);
+                if (!readOnly) setPicker(true);
+              }}
+              className="relative flex min-h-0 flex-col items-center justify-center gap-1.5 border border-dashed px-2 text-center text-[12px] leading-tight opacity-90 hover:opacity-100"
+              style={{ background: dark ? "#2c2e30" : "#f1eee8", borderColor: dark ? "#55534f" : "#c9c3b8", color: muted }}
+              title={readOnly ? undefined : t("mood.gallerySlotHint")}
             >
-              {!readOnly && <ImagePlus className="size-5 opacity-50" />}
+              <span className="absolute top-1.5 left-2 text-[11px] opacity-60">{k + 1}</span>
+              {!readOnly && (
+                <>
+                  <ImagePlus className="size-5 opacity-60" />
+                  <span>{t("mood.gallerySlotAdd")}</span>
+                  <span className="text-[11px] opacity-60">{t("mood.gallerySlotMore")}</span>
+                </>
+              )}
             </button>
           );
         })}
       </div>
+
+      {picker && (
+        <div {...stop} className="absolute inset-x-7 bottom-16 z-10 flex flex-col gap-2 border p-3 shadow-lg" style={{ background: dark ? "#1b1c1d" : "#ffffff", borderColor: dark ? "#3a3c3e" : "#d9d4cb" }}>
+          <p className="text-[13px] font-semibold">{t("mood.galleryPick")}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {GALLERY_COUNTS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                disabled={c < imgs.length}
+                onClick={() => {
+                  onEdit({ count: c });
+                  setPicker(false);
+                }}
+                className={cn("h-9 min-w-9 border px-2 text-sm disabled:opacity-30", c === n && "font-semibold")}
+                style={{ borderColor: c === n ? ink : dark ? "#3a3c3e" : "#d9d4cb" }}
+              >
+                {c}
+              </button>
+            ))}
+            <span className="flex-1" />
+            <button type="button" onClick={() => setPicker(false)} className="h-9 px-2 text-sm opacity-70 hover:opacity-100">{t("mood.galleryPickClose")}</button>
+          </div>
+        </div>
+      )}
 
       <p className="mt-3 text-[15px]" style={{ color: muted }}>{t("mood.galleryVisionLabel")} {it.caption || "________________________"}</p>
 

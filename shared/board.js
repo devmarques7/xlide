@@ -105,6 +105,13 @@ export function galleryCols(n) {
 }
 
 export function cleanMoodItem(raw) {
+  // A type this version doesn't know (made by a newer XLIDE) is kept as it is, so an
+  // older tab never rewrites it into something else when it saves the board.
+  if (typeof raw?.type === "string" && !MOOD_TYPES.includes(raw.type) && /^[a-z][a-z0-9_-]{1,24}$/.test(raw.type) && raw?.id) {
+    const keep = JSON.parse(JSON.stringify(raw));
+    for (const k of ["x", "y", "w", "h"]) keep[k] = num(raw[k]) ?? (k === "w" || k === "h" ? 200 : 0);
+    return keep;
+  }
   const type = MOOD_TYPES.includes(raw?.type) ? raw.type : "note";
   const [dw, dh] = MOOD_SIZE[type];
   const it = {
