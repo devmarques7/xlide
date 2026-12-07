@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>XLIDE · Meus arquivos</title>
 <link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/ui.css">
-<script src="assets/vendor/supabase.js"></script><script src="config.js"></script><script src="assets/cloud.js"></script><script src="assets/data.js"></script><script src="assets/shell.js"></script><script src="assets/look.js"></script><script src="assets/drawer.js"></script><script src="assets/canvas.js"></script><script src="assets/files.js"></script>
+<script src="assets/vendor/supabase.js"></script><script src="config.js"></script><script src="assets/cloud.js"></script><script src="assets/data.js"></script><script src="assets/shell.js"></script><script src="assets/look.js"></script><script src="assets/drawer.js"></script><script src="assets/canvas.js"></script><script src="assets/files.js"></script><script src="assets/cards.js"></script><script src="assets/projects.js"></script>
 <style>
   .f-head { display: grid; gap: var(--s4); padding: var(--s5) 0 var(--s4); }
   @media (min-width: 900px) { .f-head { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
@@ -69,6 +69,33 @@
   .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
   .toast button { text-decoration: underline; font-weight: 600; }
   @media (min-width: 900px) { .toast { bottom: 24px; left: calc(50% + var(--side-w) / 2); } }
+  /* projetos: uma pasta por projeto, com tudo dele junto */
+  .pj-wrap { margin-bottom: var(--s5); }
+  .pj-wrap .f-bar { margin-bottom: var(--s2); }
+  .fd.pj b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pj-wrap .fd { flex: 0 0 150px; }
+  .fd.pj .fd-ic .fd-front { fill: var(--fg); }
+  .fd.pj.arch { opacity: .55; }
+  .fd.add { border: 1px dashed var(--line); color: var(--fg-2); }
+  .pjv { display: grid; gap: var(--s5); margin-top: var(--s4); }
+  .pjv-h { display: grid; gap: var(--s3); border-bottom: 1px solid var(--line); padding-bottom: var(--s4); }
+  @media (min-width: 900px) { .pjv-h { grid-template-columns: minmax(0, 1fr) auto; align-items: end; } }
+  .pjv-h h2 { font-size: clamp(32px, 5vw, 56px); font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+  .pjv-h p { color: var(--fg-2); max-width: 70ch; margin-top: var(--s2); }
+  .pjv-acts { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+  .pjv-acts select { height: 40px; max-width: 280px; padding: 0 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); font: inherit; font-size: var(--t-sm); }
+  .pjg h3 { display: flex; align-items: baseline; gap: var(--s2); font-size: var(--t-lg); font-weight: 600; margin-bottom: var(--s3); }
+  .pjg h3 small { font: 400 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); }
+  .pji { position: relative; }
+  .pji .pj-x { position: absolute; top: 6px; right: 6px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); opacity: 0; }
+  .pji:hover .pj-x, .pji:focus-within .pj-x { opacity: 1; }
+  .pj-x svg { width: 14px; height: 14px; }
+  .pj-link { display: grid; gap: 6px; padding: var(--s4); border: 1px solid var(--line); background: var(--surface); min-height: 120px; align-content: space-between; }
+  .pj-link b { font-size: var(--t-lg); font-weight: 600; }
+  .pj-link span { font: 400 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); }
+  .pj-loose { display: grid; gap: 0; border-top: 1px solid var(--line); }
+  .pj-loose div { display: flex; gap: var(--s3); align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  .pj-loose a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body data-tab="arquivos">
@@ -85,6 +112,12 @@
       <button class="btn primary" id="new"></button>
     </div>
   </header>
+
+  <section class="pj-wrap" aria-label="Projetos">
+    <div class="f-bar"><h2>Projetos</h2><span class="lbl" id="pjn"></span><span class="grow"></span><button class="btn" id="newpj"></button></div>
+    <nav class="fds" id="pjs"></nav>
+  </section>
+  <div id="pjview" class="pjv" hidden></div>
 
   <nav aria-label="Pastas" id="fds"></nav>
 
@@ -127,7 +160,101 @@ function visible() {
   return L.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "star" ? (b.star - a.star) || age(a) - age(b) : age(a) - age(b));
 }
 
+/* ── projetos ── */
+const PJ = () => (pasta.startsWith("pj:") ? PROJECTS.get(pasta.slice(3)) : null);
+let showArch = false, sharesInfo = null;
+function projectsRow() {
+  const L = PROJECTS.list(true).filter((p) => showArch || p.status !== "arquivado");
+  const loose = PROJECTS.loose().length;
+  const arch = PROJECTS.list(true).length - PROJECTS.list().length;
+  UI.qs("#pjn").textContent = `${PROJECTS.list().length} ${PROJECTS.list().length === 1 ? "projeto" : "projetos"}`;
+  UI.qs("#pjs").innerHTML = L.map((p) => `<a class="fd pj${pasta === "pj:" + p.id ? " on" : ""}${p.status === "arquivado" ? " arch" : ""}" href="arquivos.html?pasta=pj:${p.id}" title="${esc(p.desc || p.name)}">${FILEUI.folderSVG(p.items.length)}<b>${esc(p.name)}</b><small>${esc(p.client || (p.items.length + " itens"))}</small></a>`).join("")
+    + `<a class="fd${pasta === "pj:-" ? " on" : ""}" href="arquivos.html?pasta=pj:-" title="Boards e decks que ainda não estão em nenhum projeto">${FILEUI.folderSVG(loose, "all")}<b>Sem projeto</b><small>${loose} ${loose === 1 ? "item" : "itens"}</small></a>`
+    + (arch ? `<button class="fd add" id="pjarch">${FILEUI.folderSVG(arch, "arquivado")}<b>${showArch ? "Esconder" : "Arquivados"}</b><small>${arch} ${arch === 1 ? "projeto" : "projetos"}</small></button>` : "");
+  UI.qs("#pjarch") && (UI.qs("#pjarch").onclick = () => { showArch = !showArch; render(); });
+}
+const KIND_OF = { board: "Board", deck: "Apresentação", song: "Música", program: "Programa", brand: "Brand kit", share: "Link para cliente" };
+function itemName(it) {
+  if (it.kind === "board") return XL.boards[it.id]?.title || it.label || it.id;
+  if (it.kind === "deck") return XL.decks[it.id]?.title || it.label || it.id;
+  if (it.kind === "song") return XL.songs[it.id]?.title || it.label || it.id;
+  return it.label || it.id;
+}
+function itemCard(it) {
+  const x = `<button class="pj-x" data-drop-item="${it.kind}|${esc(it.id)}" title="Tirar do projeto" aria-label="Tirar do projeto">${UI.I.x}</button>`;
+  let inner = "";
+  try {
+    if (it.kind === "board" && XL.boards[it.id]) inner = CARDS.card("board", it.id);
+    else if (it.kind === "deck" && XL.decks[it.id]) inner = XL.decks[it.id].real ? CARDS.deckCard(it.id) : CARDS.card("deck", it.id);
+    else if (it.kind === "song" && XL.songs[it.id]) inner = CARDS.card("song", it.id);
+  } catch (e) { inner = ""; }
+  if (!inner) {
+    const href = it.kind === "program" ? `programa.html?id=${encodeURIComponent(it.id)}` : it.kind === "brand" ? `marcas.html?id=${encodeURIComponent(it.id)}` : it.kind === "share" ? `/shares/${encodeURIComponent(it.id)}` : it.kind === "board" ? `/b/${encodeURIComponent(it.id)}` : `/p/${encodeURIComponent(it.id)}`;
+    const sh = it.kind === "share" && sharesInfo ? sharesInfo[it.id] : null;
+    const sub = sh ? `${{ active: "Ativo", expired: "Vencido", revoked: "Desligado" }[sh.state] || ""} · ${sh.people || 0} pessoas${sh.code ? " · código " + sh.code : ""}` : KIND_OF[it.kind];
+    inner = `<a class="pj-link" href="${href}"><span>${esc(sub)}</span><b>${esc(sh ? sh.title : itemName(it))}</b>${it.note ? `<span>${esc(it.note)}</span>` : ""}</a>`;
+  }
+  return `<div class="pji">${x}${inner}</div>`;
+}
+function addOptions(p) {
+  const has = new Set(p.items.map((x) => x.kind + ":" + x.id));
+  const opt = (kind, id, name) => has.has(kind + ":" + id) ? "" : `<option value="${kind}|${esc(id)}">${esc(name)}</option>`;
+  const boards = Object.keys(XL.boards).filter((id) => XL.boards[id].real).map((id) => opt("board", id, XL.boards[id].title)).join("");
+  const decks = Object.keys(XL.decks).filter((id) => XL.decks[id].real).map((id) => opt("deck", id, XL.decks[id].title)).join("");
+  const songs = Object.keys(XL.songs).map((id) => opt("song", id, XL.songs[id].title)).join("");
+  return `<option value="">+ Adicionar ao projeto…</option><optgroup label="Boards">${boards}</optgroup><optgroup label="Apresentações">${decks}</optgroup><optgroup label="Músicas">${songs}</optgroup>`;
+}
+function projectView() {
+  const v = UI.qs("#pjview");
+  if (pasta === "pj:-") {
+    const L = PROJECTS.loose();
+    const opts = PROJECTS.list().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+    v.innerHTML = `<div class="pjv-h"><div><p class="lbl">Projetos</p><h2>Sem projeto</h2><p>Boards e apresentações que ainda não estão em nenhum projeto. Escolha o projeto de cada um para tudo ficar junto.</p></div></div>
+      <div class="pj-loose">${L.map((it) => `<div><span class="lbl" style="width:110px">${KIND_OF[it.kind]}</span><a href="${it.kind === "board" ? "/b/" : "/p/"}${encodeURIComponent(it.id)}">${esc(itemName(it))}</a><select data-move-to="${it.kind}|${esc(it.id)}"><option value="">Mover para…</option>${opts}</select></div>`).join("") || `<div class="empty"><b>Tudo organizado</b>Todo board e toda apresentação estão em algum projeto.</div>`}</div>`;
+    return;
+  }
+  const p = PJ();
+  if (!p) { v.innerHTML = `<div class="empty"><b>Projeto não encontrado</b><a href="arquivos.html">Voltar para Meus arquivos</a></div>`; return; }
+  const groups = PROJECTS.KINDS.map(([k, n, d]) => {
+    const its = p.items.filter((x) => x.kind === k).filter((x) => !q || itemName(x).toLowerCase().includes(q));
+    return its.length ? `<section class="pjg"><h3>${n} <small>${its.length} · ${d}</small></h3><div class="rc-grid">${its.map(itemCard).join("")}</div></section>` : "";
+  }).join("");
+  v.innerHTML = `<div class="pjv-h"><div><p class="lbl">${esc(p.client || "Projeto")}${p.status === "arquivado" ? " · arquivado" : ""} · ${p.items.length} itens</p><h2>${esc(p.name)}</h2>${p.desc ? `<p>${esc(p.desc)}</p>` : ""}</div>
+    <div class="pjv-acts"><select id="pjadd" aria-label="Adicionar ao projeto">${addOptions(p)}</select><button class="btn" id="pjedit">Renomear</button><button class="btn" id="pjarchive">${p.status === "arquivado" ? "Desarquivar" : "Arquivar"}</button>${p.items.length ? "" : `<button class="btn danger" id="pjdel">Excluir projeto</button>`}</div></div>
+    ${groups || `<div class="empty"><b>Projeto vazio</b>Use “Adicionar ao projeto” para juntar boards, apresentações e músicas aqui.</div>`}`;
+  UI.qs("#pjadd").onchange = (e) => { const [k, id] = e.target.value.split("|"); if (!id) return; PROJECTS.add(p.id, k, id); done(`Adicionado a ${p.name}`, () => PROJECTS.drop(p.id, k, id)); };
+  UI.qs("#pjedit").onclick = () => { const n = prompt("Nome do projeto", p.name); if (n === null) return; const c = prompt("Cliente / ministério (opcional)", p.client || ""); const d = prompt("Descrição curta (opcional)", p.desc || ""); PROJECTS.save({ ...p, name: n.trim() || p.name, client: (c ?? p.client ?? "").trim(), desc: (d ?? p.desc ?? "").trim() }); done("Projeto atualizado"); };
+  UI.qs("#pjarchive").onclick = () => { const st = p.status; PROJECTS.save({ ...p, status: st === "arquivado" ? "ativo" : "arquivado" }); done(st === "arquivado" ? "Projeto de volta" : "Projeto arquivado", () => PROJECTS.save({ ...p, status: st })); };
+  UI.qs("#pjdel") && (UI.qs("#pjdel").onclick = () => { PROJECTS.remove(p.id); pasta = "tudo"; history.replaceState(null, "", "arquivos.html"); done("Projeto excluído"); });
+  if (sharesInfo === null && p.items.some((x) => x.kind === "share")) loadShares();
+}
+async function loadShares() {
+  sharesInfo = {};
+  try {
+    const tok = window.XCLOUD && XCLOUD.token ? await XCLOUD.token() : null;
+    const r = await fetch("/api/x/shares", { headers: tok ? { Authorization: "Bearer " + tok } : {} });
+    if (r.ok) (await r.json()).forEach((s) => (sharesInfo[s.id] = s));
+  } catch (e) { /* sem rede: mostra o nome guardado */ }
+  if (pasta.startsWith("pj:")) projectView();
+}
+UI.qs("#newpj").innerHTML = UI.I.plus + "Novo projeto";
+UI.qs("#newpj").onclick = () => { const n = prompt("Nome do projeto (ex. cliente, ministério, série)"); if (!n || !n.trim()) return; const c = prompt("Cliente / ministério (opcional)", "") || ""; const p = PROJECTS.create(n.trim(), { client: c.trim() }); pasta = "pj:" + p.id; history.replaceState(null, "", "arquivos.html?pasta=pj:" + p.id); done(`Projeto ${p.name} criado`); };
+UI.qs("#pjview").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-drop-item]"); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const p = PJ(); const [k, id] = b.dataset.dropItem.split("|"); if (!p) return;
+  PROJECTS.drop(p.id, k, id); done(`Tirado de ${p.name}`, () => PROJECTS.add(p.id, k, id));
+});
+UI.qs("#pjview").addEventListener("change", (e) => {
+  const s = e.target.closest("[data-move-to]"); if (!s || !s.value) return;
+  const [k, id] = s.dataset.moveTo.split("|"); const p = PROJECTS.add(s.value, k, id); done(`Movido para ${p.name}`, () => PROJECTS.drop(s.value, k, id));
+});
+
 function render() {
+  projectsRow();
+  const inPj = pasta.startsWith("pj:");
+  UI.qs("#pjview").hidden = !inPj; UI.qs(".f-area").hidden = inPj; UI.qs("#fds").hidden = inPj;
+  if (inPj) { UI.qs("#who").innerHTML = ""; return projectView(); }
   const p = XL.people[UI.me()];
   UI.qs("#who").innerHTML = `<span class="avatar">${p.ini}</span><span><b>${esc(p.name)}</b><small>${esc(p.title)} · ${XL.roles[p.role].name}. Seus arquivos e os que dividiram com você.</small></span><button class="chip" onclick="UI.meSheet()">Trocar</button>`;
   UI.qs("#fds").innerHTML = FILEUI.shortcuts(pasta);

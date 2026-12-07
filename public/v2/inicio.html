@@ -220,7 +220,10 @@ function render() {
 
   // 3 · continuar editando
   const lastFile = FILES.mine(me).filter((f) => f.status === "ativo")[0];
+  // projeto em que você está trabalhando (o mais recente em Meus arquivos → Projetos)
+  const lastPj = (() => { try { return (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado").sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")))[0]; } catch { return null; } })();
   const cont = [
+    lastPj && ["arquivos.html?pasta=pj:" + lastPj.id, `<span style="display:grid;place-items:center;height:100%">${FILEUI.folderSVG((lastPj.items || []).length)}</span>`, `Projeto · ${lastPj.name}`, `${lastPj.client ? lastPj.client + " · " : ""}${(lastPj.items || []).length} itens`, 100],
     lastFile && ["deck.html?f=" + lastFile.id, DRAWER.mini({ ...lastFile, seconds: 0 }), lastFile.name, `${FILEUI.folderName(lastFile.folder)} · ${lastFile.updated}`, 70],
     ["programa.html", DRAWER.mini({ eyebrow: "Programa", title: P.title, bg: "wash:midnight" }), `Programa · ${P.title}`, `${P.date} · ${okAll}/${tot} prontos`, tot ? Math.round((okAll / tot) * 100) : 0],
     ...(() => { const sid = CLOUD ? Object.keys(XL.songs)[0] : "s2"; if (!sid) return []; const so = XL.songs[sid]; return [["estudio.html?song=" + sid, `<div class="slide song">${XLOOK.songSlide(sid, 0, { section: false })}</div>`, so.title, `Música · ${so.langs.length < 2 ? "falta a tradução" : so.langs.join(" ").toUpperCase()}`, so.langs.length < 2 ? 55 : 100]]; })(),

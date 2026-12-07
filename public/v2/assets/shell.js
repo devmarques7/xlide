@@ -156,6 +156,8 @@
     return tab;
   }
   const count = (k) => (k === "files" ? FILES.mine().filter((f) => f.status === "ativo").length : window.XL && k && XL[k] ? Object.keys(XL[k]).length : "");
+  /* projetos de Meus arquivos (xlide_kv "projects", sincronizado pelo cloud.js) */
+  const projItems = () => { try { return (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado").map((p) => ["pasta:pj:" + p.id, "arquivos.html?pasta=pj:" + p.id, p.name, "folder", (p.items || []).length]); } catch { return []; } };
   const fileItems = () => { const c = FILES.counts(); return [...FOLDERS.map(([k, n]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, "folder", c[k] || 0]), ...STATUS.map(([k, n, , ic]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, ic, c[k] || 0])]; };
   /* Grupos recolhíveis: abre sozinho o grupo da página atual; o resto lembra o que você abriu. */
   const NK = "xlide.v2.nav";
@@ -169,8 +171,10 @@
       if (!G.g) return `<div class="sb-g sb-top">${G.items.map((x) => {
         if (x[0] !== "arquivos") return it(x);
         const inFiles = on === "arquivos" || String(on).startsWith("pasta:"), o = open.Arquivos ?? inFiles;
+        const subI = ([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}" href="${f}" data-k="${k}">${I[ic]}<span>${n}</span><em>${c || ""}</em></a>`;
+        const pjs = projItems(), pjKids = pjs.length ? `<span class="sb-sub">Projetos</span>${pjs.map(subI).join("")}` : "";
         const kids = fileItems().map(([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}${/arquivado|lixeira|padrao/.test(k) ? " st" : ""}" href="${f}" data-k="${k}">${I[ic]}<span>${n}</span><em>${c || ""}</em></a>`).join("");
-        return `<div class="sb-tree${o ? " open" : ""}" data-g="Arquivos"><div class="sb-row">${it(x)}<button class="sb-caret sb-flybtn" type="button" data-fly="Arquivos" aria-label="Atalhos de Arquivos" title="Atalhos">${GRID}</button><button class="sb-caret" type="button" data-tg="Arquivos" aria-expanded="${o}" aria-label="Mostrar pastas">${CARET}</button></div><div class="sb-kids"><span class="sb-sub">Pastas</span>${kids}</div></div>`;
+        return `<div class="sb-tree${o ? " open" : ""}" data-g="Arquivos"><div class="sb-row">${it(x)}<button class="sb-caret sb-flybtn" type="button" data-fly="Arquivos" aria-label="Atalhos de Arquivos" title="Atalhos">${GRID}</button><button class="sb-caret" type="button" data-tg="Arquivos" aria-expanded="${o}" aria-label="Mostrar pastas">${CARET}</button></div><div class="sb-kids">${pjKids}<span class="sb-sub">Pastas</span>${kids}</div></div>`;
       }).join("")}</div>`;
       const has = G.items.some(([k]) => k === on), o = open[G.g] ?? has;
       return `<div class="sb-g${o ? " open" : ""}" data-g="${G.g}"><div class="sb-hrow"><button class="sb-h" type="button" data-fly="${G.g}" title="Atalhos de ${G.g}"><span>${G.g}</span>${has && !o ? '<i class="sb-dot"></i>' : ""}</button><button class="sb-caret" type="button" data-tg="${G.g}" aria-expanded="${o}" aria-label="Abrir ou fechar ${G.g}">${CARET}</button></div><div class="sb-kids">${G.items.map(it).join("")}</div></div>`;
@@ -294,7 +298,7 @@
     const c = FILES.counts(), mine = FILES.mine().filter((f) => f.status === "ativo");
     const P = XL.program, pend = P.items.filter((it) => it.type === "video" || (it.type === "song" && XL.songs[it.song].langs.length < 2)).length;
     if (g === "Arquivos") return { t: "Arquivos", ins: ["Seus arquivos", `${mine.length} ativos · ${mine.filter((f) => f.star).length} favoritos. O mais recente: ${mine[0] ? mine[0].name : "nenhum"}.`, "arquivos.html"],
-      cards: [...FOLDERS.map(([k, n]) => { const f = mine.find((x) => x.folder === k); return [`arquivos.html?pasta=${k}`, n, `${c[k] || 0} arquivos`, f ? mini(f) : ""]; }), ...STATUS.map(([k, n, d]) => [`arquivos.html?pasta=${k}`, n, `${c[k] || 0} · ${d}`, ""])] };
+      cards: [...projItems().map(([, f, n, , cnt]) => [f, n, `Projeto · ${cnt} itens`, ""]), ...FOLDERS.map(([k, n]) => { const f = mine.find((x) => x.folder === k); return [`arquivos.html?pasta=${k}`, n, `${c[k] || 0} arquivos`, f ? mini(f) : ""]; }), ...STATUS.map(([k, n, d]) => [`arquivos.html?pasta=${k}`, n, `${c[k] || 0} · ${d}`, ""])] };
     if (g === "Slides") return { t: "Slides", ins: ["Decks e músicas", `${Object.keys(XL.decks).length} decks e ${Object.keys(XL.songs).length} músicas. Os modelos são os mesmos do painel de slides.`, "biblioteca.html?tab=decks"],
       cards: [["/slides", "Painel de slides", "Busca, importar JSON, modelos", ""], ["/identity", "Identidade", "Cores, fontes e logo", ""], ["biblioteca.html?tab=songs", "Músicas", `${Object.keys(XL.songs).length} músicas`, window.XLOOK ? `<div class="slide song">${XLOOK.songSlide("s1", 0, { section: false })}</div>` : ""], ["biblioteca.html?tab=decks", "Decks", `${Object.keys(XL.decks).length} decks`, mini({ eyebrow: "Série", title: "Casa de muitos", bg: "wash:gold", font: "serif" })], ["kit.html#avisos", "Fundos de avisos", "6 fundos", mini({ eyebrow: "Sábado 13/12", title: "Batismo", bg: "plain:papel", layout: null })], ["biblioteca.html?tab=tpl", "Modelos", `${XL.templates.length} modelos`, ""]] };
     if (g === "Estúdio") return { t: "Estúdio", ins: ["Testar antes de criar", "23 fundos, 4 fontes e 5 cores de texto, com edição direto no slide.", "kit.html#testar"],
