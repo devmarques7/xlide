@@ -2,6 +2,7 @@ import { createContext, type CSSProperties, type ReactNode, useContext, useEffec
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
 import { CanvasFlow } from "./flow";
 import { loadFont } from "./fonts";
+import { parseInstagramProfile, parseVideo } from "../../shared/board.js";
 
 /** Free canvas slides are drawn on a fixed 1920×1080 page and scaled to fit their box. */
 export const CANVAS_W = 1920;
@@ -241,14 +242,49 @@ function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
   );
 }
 
+/** A page link that plays in an image frame: the player address (built from the parsed id, never the raw link),
+ *  whether it is vertical (reel, TikTok, profile) and whether it is a profile feed. null = not a known player. */
+export function embedOf(url?: string): { src: string; tall: boolean; profile: boolean; provider: string } | null {
+  if (!url) return null;
+  const user = parseInstagramProfile(url);
+  if (user) return { src: `https://www.instagram.com/${user}/embed/`, tall: true, profile: true, provider: "instagram" };
+  const v = parseVideo(url) as { provider: string; inline: string; url: string } | null;
+  if (!v || v.provider === "file") return null;
+  const tall = v.provider === "tiktok" || (v.provider === "instagram" && /\/(reels?|tv)\//i.test(v.url)) || /\/shorts\//i.test(url);
+  return { src: v.inline, tall, profile: false, provider: v.provider };
+}
+/** The cover the host gives for a link (YouTube only), for thumbnails, print and PDF. */
+export const embedCover = (url?: string): string | null => ((url && (parseVideo(url) as { poster?: string | null } | null)?.poster) || null);
+
+/** The player of a link inside its frame. In the editor ("muted") it does not take clicks, so the frame can be moved;
+ *  presenting ("play") it can be tapped (Instagram plays on a tap). */
+function CanvasEmbed({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
+  const e = embedOf(el.embed);
+  if (!e) return null;
+  return (
+    <iframe
+      src={e.src}
+      title={e.provider}
+      loading="lazy"
+      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+      allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin"
+      sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, background: "#111", pointerEvents: mode === "play" ? "auto" : "none" }}
+    />
+  );
+}
+
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
   const mode = useContext(VideoModeCtx);
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
   if (el.kind === "image")
-    return el.src || el.video ? (
+    return el.src || el.video || el.embed ? (
       <div style={{ width: "100%", height: "100%", overflow: "hidden", position: "relative", background: !el.src ? "#111" : undefined }}>
         {el.src && <img src={el.src} alt="" draggable={false} style={mediaStyle(el)} />}
+        {el.embed && mode !== "still" && <CanvasEmbed el={el} mode={mode} />}
+        {el.embed && mode === "still" && !el.src && <span className="xs-video-mark">▶ {embedOf(el.embed)?.provider ?? ""}</span>}
         {el.video && mode !== "still" && <CanvasVideo el={el} mode={mode} />}
         {el.video && !el.src && mode === "still" && <span className="xs-video-mark">▶</span>}
       </div>

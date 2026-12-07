@@ -114,6 +114,9 @@ export interface CanvasEl {
   blur?: number;
   /** Image frame with a video: plays in the browser (src = its first frame, for PDF / print / thumbnails). */
   video?: string;
+  /** Image frame with a page link that plays in place: Instagram post / reel / profile, YouTube, TikTok or Vimeo
+   *  (src = its cover, when the host gives one). Only known hosts become a player; any other link is ignored. */
+  embed?: string;
   /** Video with its sound (else muted). */
   audio?: boolean;
   /** false = plays once and stops on the last frame (default: loops). */

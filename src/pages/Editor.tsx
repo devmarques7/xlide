@@ -50,6 +50,7 @@ const NO_ENTRY = { style: "none" } as const;
 import { KitFontsPanel } from "./editor/kit-fonts";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
 import { readSlideClip, SlideList, writeSlideClip } from "./editor/slide-list";
+import { detachFonts } from "@/slides/fonts";
 
 export default function Editor() {
   const { id } = useParams();
@@ -411,7 +412,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             onHide={(sid, hidden) => setSlides(deck.slides.map((x) => (x.id === sid ? { ...x, hidden: hidden || undefined } : x)))}
             onCopy={(sid) => {
               const s = deck.slides.find((x) => x.id === sid);
-              if (s) (writeSlideClip(s), toast(t("editor.slideCopied")));
+              if (s) (writeSlideClip(s.canvas ? { ...s, canvas: { ...s.canvas, els: detachFonts(s.canvas.els, deck.identity?.fonts) } } : s), toast(t("editor.slideCopied")));
             }}
             onPaste={(sid) => pasteAfter(deck.slides.findIndex((x) => x.id === sid))}
             footer={

@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Link2, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
 import { Fragment, type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -11,8 +11,8 @@ import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
 import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { boxStyle, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
-import { loadFont } from "@/slides/fonts";
+import { boxStyle, embedCover, embedOf, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
+import { detachFonts, loadFont } from "@/slides/fonts";
 import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
 
 const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]] as const;
@@ -305,7 +305,7 @@ export function CanvasEditor({
   const copy = (ids: string[] = selIds, cut = false) => {
     const els = cur.els.filter((x) => ids.includes(x.id));
     if (!els.length) return;
-    writeClip(els.map((e) => structuredClone(e)));
+    writeClip(detachFonts(els.map((e) => structuredClone(e)), kf));
     setHasClip(true);
     toast(t("cv.copied"));
     if (cut) remove(ids);
@@ -400,7 +400,7 @@ export function CanvasEditor({
     commit({ ...cur, els: cur.els.map((x) => (x.id === order[i].id ? { ...x, z: a } : x.id === order[j].id ? { ...x, z: b } : x)) });
   };
   const layerName = (e: CanvasEl) =>
-    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? (e.video ? t("cv.video") : t("cv.image")) : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? (e.embed ? t("cv.link") : e.video ? t("cv.video") : t("cv.image")) : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
   /** Leaves text editing and saves what was typed first (removing the editor alone would lose it: no blur fires). */
   const stopEditing = () => {
     const n = editable.current;
@@ -642,6 +642,9 @@ export function CanvasEditor({
       if (tg?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg?.tagName ?? "")) return;
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/"));
       if (f) return e.preventDefault(), void putImage(f, sel);
+      // a link from the browser (Instagram, YouTube, TikTok, Vimeo, an .mp4 or a page with a video) plays here
+      const link = (e.clipboardData?.getData("text/plain") ?? "").trim();
+      if (/^https?:\/\/\S+$/i.test(link)) return e.preventDefault(), void putLink(link, sel);
       if (Date.now() - pasteKey.current < 1500 || readClip().length) {
         e.preventDefault();
         paste();
@@ -687,6 +690,40 @@ export function CanvasEditor({
       toast.error(m === "video_too_big" ? t("cv.videoTooBig") : m === "video_type" ? t("cv.videoType") : t("cv.videoFailed"), { id: tid });
     }
   };
+  /* links: a known player (Instagram post/reel/profile, YouTube, TikTok, Vimeo) plays in an image frame;
+     an .mp4 is a video; any other page is asked for its video (/api/video) */
+  const putLink = async (raw: string, target: string | null) => {
+    let url = raw.trim();
+    if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(url)) return void putVideo(url, target);
+    if (!embedOf(url)) {
+      const tid = toast.loading(t("cv.linkLooking"));
+      try {
+        const r = await fetch(`/api/video?url=${encodeURIComponent(url)}`).then((x) => (x.ok ? x.json() : null));
+        const found = r?.video as string | null | undefined;
+        toast.dismiss(tid);
+        if (!found) return void toast.error(t("cv.linkNoVideo"));
+        if (/\.(mp4|webm|mov|m4v)(\?|#|$)/i.test(found)) return void putVideo(found, target);
+        url = found;
+      } catch {
+        toast.dismiss(tid);
+        return void toast.error(t("cv.linkNoVideo"));
+      }
+      if (!embedOf(url)) return void toast.error(t("cv.linkNoVideo"));
+    }
+    const kind = embedOf(url)!;
+    const patch = { embed: url, video: undefined, src: embedCover(url) ?? undefined };
+    const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
+    if (tgt) return patchEl(tgt.id, patch);
+    // vertical frame for reels / TikTok / profiles, 16:9 for YouTube / Vimeo
+    const tall = kind.tall;
+    const h = tall ? 860 : 540, w = tall ? Math.round(kind.profile ? 560 : 484) : 960;
+    add({ kind: "image", x: Math.round(CANVAS_W / 2 - w / 2), y: Math.round(CANVAS_H / 2 - h / 2), w, h, fit: "cover", ...patch });
+    toast.success(t("cv.linkDone"));
+  };
+  const askLink = () => {
+    const v = window.prompt(t("cv.linkPrompt"));
+    if (v?.trim()) void putLink(v.trim(), selIds.length === 1 ? selIds[0] : null);
+  };
   const onDrop = (e: React.DragEvent) => {
     const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/") || x.type.startsWith("video/"));
     if (!f) return;
@@ -728,6 +765,9 @@ export function CanvasEditor({
             </Button>
             <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), videoIn.current?.click())} title={t("cv.videoHint")}>
               <Film /> {t("cv.video")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={askLink} title={t("cv.linkHint")}>
+              <Link2 /> {t("cv.link")}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: CANVAS_W / 2 - 200, y: CANVAS_H / 2 - 200, w: 400, h: 400, bg: colors[0] })}>
               <Square /> {t("cv.box")}
@@ -1061,6 +1101,21 @@ export function CanvasEditor({
                         { label: t("cv.outline"), on: !!el.stroke, onClick: () => patchEl(el.id, { stroke: !el.stroke || undefined }) },
                       ]}
                     />
+                  </DockRow>
+                )}
+
+                {el?.kind === "image" && el.embed && (
+                  <DockRow
+                    id="embed"
+                    label={t("cv.link")}
+                    aside={
+                      <>
+                        <DockAction onClick={askLink}>{t("cv.videoReplace")}</DockAction>
+                        <DockAction onClick={() => patchEl(el.id, { embed: undefined })}>{t("cv.videoRemove")}</DockAction>
+                      </>
+                    }
+                  >
+                    <a href={el.embed} target="_blank" rel="noreferrer" className="max-w-[260px] truncate text-xs text-muted-foreground underline">{el.embed}</a>
                   </DockRow>
                 )}
 

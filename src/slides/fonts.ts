@@ -1,3 +1,5 @@
+import type { CanvasEl, DeckIdentity } from "@/lib/types";
+
 /** Loads a web font family once: imported by the team (xlide.v2.fonts) → @font-face; Fontshare for the
  *  families it hosts; Google Fonts otherwise, falling back to Fontshare and then Fontsource (jsDelivr). */
 const FONTSHARE: Record<string, string> = {
@@ -69,4 +71,19 @@ export function loadFont(family?: string) {
     it.onerror = () => it.remove();
     document.head.appendChild(it);
   }
+}
+
+/** Copy between decks keeps the look: a text linked to a kit role (fontRole) takes the source deck's
+ *  font for that role as its own font and drops the link — otherwise the new deck's kit would swap it.
+ *  Texts with no font at all take the source kit's text font, so they do not fall to another deck's default. */
+export function detachFonts(els: CanvasEl[], kit?: DeckIdentity["fonts"]): CanvasEl[] {
+  const k = kit ?? {};
+  return els.map((e) => {
+    if (e.kind !== "text") return e;
+    if (e.fontRole) {
+      const { fontRole, ...rest } = e;
+      return { ...rest, font: k[fontRole] ?? e.font };
+    }
+    return e.font || !k.body ? e : { ...e, font: k.body };
+  });
 }
