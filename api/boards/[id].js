@@ -18,6 +18,12 @@ export default async function handler(req, res) {
     return res.end(png);
   }
   if (req.method === "GET") {
+    // ?since=<updatedAt>: the open board asks "changed?" every few seconds; answer 204 without the document.
+    const since = Number(req.query.since);
+    if (since > 0 && boardStore.stamp) {
+      const at = await boardStore.stamp(id);
+      if (at !== null && at <= since) return res.status(204).end();
+    }
     const b = await boardStore.get(id);
     return b ? res.json(b) : res.status(404).json({ error: "not_found" });
   }

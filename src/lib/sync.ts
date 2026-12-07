@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "./types";
 import { uid } from "./utils";
+import { supabase } from "./supabase";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 
 export type Role = "presenter" | "remote" | "viewer";
 
@@ -12,14 +14,15 @@ export type SyncMessage =
   /** Boards: where the host is looking, so people who follow see the same thing. */
   | { t: "board"; mode: "map" | "mood" | "kanban" | "deck"; focus: string | null; cx: number; cy: number; span: number; player: string | null; collapsed?: string[]; dim?: boolean };
 
-type Envelope = SyncMessage & { _id?: string };
+type Envelope = SyncMessage & { _id?: string; _role?: Role };
 
 export type SyncStatus = "connecting" | "live" | "local";
 
 /**
- * Live channel for one presentation. Uses the XLIDE WebSocket relay so phones
- * on the network can join; BroadcastChannel keeps tabs in the same browser in
- * sync even without the server.
+ * Live channel for one presentation or board. Order: Supabase Realtime (broadcast +
+ * presence, no server function and no Redis) → WebSocket relay of the local server →
+ * HTTP polling (only when there is no Supabase). BroadcastChannel keeps tabs in the
+ * same browser in sync even without the server.
  */
 export function useSync(room: string | undefined, role: Role, onMessage: (m: SyncMessage) => void) {
   const [status, setStatus] = useState<SyncStatus>("connecting");
@@ -32,6 +35,8 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     if (!room) return;
     const seen = new Set<string>();
     const deliver = (m: Envelope) => {
+      // Viewers only watch: they never move the deck or the board.
+      if (m._role === "viewer" && (m.t === "state" || m.t === "cmd" || m.t === "board")) return;
       if (m._id) {
         if (seen.has(m._id)) return;
         seen.add(m._id);
@@ -52,7 +57,8 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     let closed = false;
     let attempts = 0;
     let everOpened = false;
-    let mode: "ws" | "poll" | "none" = "ws";
+    let mode: "rt" | "ws" | "poll" | "none" = "ws";
+    let rt: RealtimeChannel | null = null;
     let after = 0;
     let pollFails = 0;
 
@@ -95,6 +101,38 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
       poll(true);
     };
 
+    /* Supabase Realtime: one shared socket per browser, nothing runs on Vercel. */
+    const startRealtime = () => {
+      mode = "rt";
+      const ch = supabase!.channel(`xlide-sync:${room}`, { config: { broadcast: { self: false }, presence: { key: client } } });
+      ch.on("broadcast", { event: "m" }, ({ payload }) => payload && deliver(payload as Envelope));
+      ch.on("presence", { event: "sync" }, () => {
+        const p = { t: "presence" as const, presenter: 0, remote: 0, viewer: 0 };
+        for (const metas of Object.values(ch.presenceState<{ role: Role }>())) {
+          const r = metas[0]?.role;
+          if (r && r in p) p[r]++;
+        }
+        deliver(p);
+      });
+      let joined = false;
+      ch.subscribe(async (s) => {
+        if (closed) return;
+        if (s === "SUBSCRIBED") {
+          setStatus("live");
+          await ch.track({ role });
+          if (!joined) send({ t: "hello", role });
+          joined = true;
+        } else if (!joined && (s === "CHANNEL_ERROR" || s === "TIMED_OUT")) {
+          // Realtime refused (e.g. private channels only): fall back to the old path.
+          supabase!.removeChannel(ch);
+          rt = null;
+          mode = "ws";
+          connect();
+        } else setStatus("local");
+      });
+      rt = ch;
+    };
+
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
       try {
@@ -129,9 +167,10 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     };
 
     const send = (m: SyncMessage) => {
-      const env: Envelope = { ...m, _id: uid() };
+      const env: Envelope = { ...m, _id: uid(), _role: role };
       seen.add(env._id!);
       bc?.postMessage(env);
+      if (mode === "rt" && rt) void rt.send({ type: "broadcast", event: "m", payload: env });
       if (mode === "ws" && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(env));
       if (mode === "poll") {
         fetch(`/api/sync/${encodeURIComponent(room)}`, {
@@ -143,7 +182,9 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     };
     sendRef.current = send;
 
-    connect();
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    if (supabase && !local) startRealtime();
+    else connect();
     bc?.postMessage({ t: "hello", role, _id: uid() });
 
     return () => {
@@ -151,6 +192,7 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
       clearTimeout(retry);
       clearTimeout(pollTimer);
       ws?.close();
+      if (rt) supabase?.removeChannel(rt);
       bc?.close();
     };
   }, [room, role]);

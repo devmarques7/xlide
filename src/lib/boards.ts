@@ -58,7 +58,7 @@ export function useBoard(id: string | undefined) {
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       if (!document.hidden) await pullBoard(id);
-      if (!stop) timer = setTimeout(tick, 2500);
+      if (!stop) timer = setTimeout(tick, 4000);
     };
     tick();
     return () => {
@@ -79,7 +79,9 @@ function merge(remote: Board) {
 
 export async function pullBoard(id: string) {
   try {
-    const res = await apiFetch(`/api/boards/${id}`, { cache: "no-store" });
+    // Send what we already have: the server answers 204 (no body) when nothing changed.
+    const since = cache.find((b) => b.id === id)?.updatedAt ?? 0;
+    const res = await apiFetch(`/api/boards/${id}${since ? `?since=${since}` : ""}`, { cache: "no-store" });
     if (res.ok && res.headers.get("content-type")?.includes("json")) merge(await res.json());
   } catch {
     /* offline */

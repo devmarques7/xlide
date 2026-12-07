@@ -31,6 +31,8 @@ function docTable(table, titleOf) {
   return {
     async list() { return (await rest(`${table}?select=doc&order=updated_at.desc`)).map((r) => r.doc); },
     async get(id) { const r = await rest(`${table}?select=doc&id=eq.${encodeURIComponent(id)}`); return r[0]?.doc ?? null; },
+    /** Só o doc.updatedAt (sem trafegar o documento): null quando não existe. */
+    async stamp(id) { const r = await rest(`${table}?select=u:doc->updatedAt&id=eq.${encodeURIComponent(id)}`); return r[0] ? Number(r[0].u) || 0 : null; },
     async put(doc, extra = {}) {
       await rest(table, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ id: doc.id, title: titleOf(doc), doc, ...extra }]) });
     },
@@ -45,11 +47,26 @@ export async function logMigration(kind, ref, ok, note) {
   await rest("xlide_migration_log", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ kind, ref, ok, note }]) }).catch(() => {});
 }
 
-/** Envia um arquivo para o bucket xlide-media e devolve a URL pública. */
+/** URL pública de um arquivo do bucket xlide-media. */
+export const mediaUrl = (path) => `${URL_}/storage/v1/object/public/xlide-media/${path}`;
+
+/** Envia um arquivo para o bucket xlide-media e devolve a URL pública (cache de 1 ano: o nome é o hash). */
 export async function uploadMedia(path, bytes, type) {
-  const res = await fetch(`${URL_}/storage/v1/object/xlide-media/${path}`, { method: "POST", headers: { apikey: KEY, ...keyAuth, "Content-Type": type, "x-upsert": "true" }, body: bytes });
+  const res = await fetch(`${URL_}/storage/v1/object/xlide-media/${path}`, { method: "POST", headers: { apikey: KEY, ...keyAuth, "Content-Type": type, "x-upsert": "true", "cache-control": "max-age=31536000" }, body: bytes });
   if (!res.ok) throw new Error(`storage ${res.status} ${await res.text().catch(() => "")}`.slice(0, 300));
-  return `${URL_}/storage/v1/object/public/xlide-media/${path}`;
+  return mediaUrl(path);
+}
+
+/* Cache pequeno com validade (vídeo de links, Instagram): tabela xlide_cache, sem Redis. */
+export async function cacheGet(key) {
+  if (!hasSupabase) return undefined;
+  const r = await rest(`xlide_cache?select=value&key=eq.${encodeURIComponent(key)}&expires_at=gt.${new Date().toISOString()}`).catch(() => null);
+  return r?.[0] ? r[0].value : undefined;
+}
+export async function cacheSet(key, value, ttlSeconds) {
+  if (!hasSupabase) return;
+  const expires_at = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  await rest("xlide_cache", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value, expires_at }]) }).catch(() => {});
 }
 
 export async function insertEvents(rows) {

@@ -2,7 +2,7 @@
 //   GET /api/video?url=<página>  ->  { video: "<link que o parseVideo entende>" | null }
 // Ordem: o próprio link já é vídeo; og:video / twitter:player; YouTube, Vimeo, TikTok ou Instagram embutidos; <video src>.
 import { parseVideo } from "../shared/board.js";
-import { hasRedis, redis } from "./_redis.js";
+import { getCached, setCached } from "./_cache.js";
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 const MAX_BYTES = 1_500_000;
@@ -102,24 +102,14 @@ export default async function videoHandler(req, res) {
   const url = String(req.query.url ?? "").slice(0, 2000);
   if (!url) return res.status(400).json({ error: "missing_url" });
   const key = `xlide:vid:${url}`;
-  try {
-    if (hasRedis) {
-      const [hit] = await redis(["GET", key]);
-      if (hit !== null && hit !== undefined) {
-        res.setHeader("Cache-Control", "public, s-maxage=86400, max-age=3600");
-        return res.json({ video: hit || null });
-      }
-    }
-  } catch {
-    /* sem cache, segue */
+  const hit = await getCached(key);
+  if (hit !== undefined) {
+    res.setHeader("Cache-Control", "public, s-maxage=86400, max-age=3600");
+    return res.json({ video: hit || null });
   }
   const video = await resolveVideo(url);
-  try {
-    // Guarda também o "não tem vídeo" (string vazia), por menos tempo.
-    if (hasRedis) await redis(["SET", key, video ?? "", "EX", video ? 60 * 60 * 24 * 30 : 60 * 60 * 24]);
-  } catch {
-    /* ignore */
-  }
+  // Guarda também o "não tem vídeo" (string vazia), por menos tempo.
+  await setCached(key, video ?? "", video ? 60 * 60 * 24 * 30 : 60 * 60 * 24);
   res.setHeader("Cache-Control", "public, s-maxage=86400, max-age=3600");
   return res.json({ video });
 }
