@@ -67,6 +67,8 @@ export async function cacheSet(key, value, ttlSeconds) {
   if (!hasSupabase) return;
   const expires_at = new Date(Date.now() + ttlSeconds * 1000).toISOString();
   await rest("xlide_cache", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ key, value, expires_at }]) }).catch(() => {});
+  // Sem pg_cron no projeto: de vez em quando (≈1 em 50 gravações) apaga o que venceu.
+  if (Math.random() < 0.02) await rest(`xlide_cache?expires_at=lt.${new Date().toISOString()}`, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => {});
 }
 
 export async function insertEvents(rows) {
