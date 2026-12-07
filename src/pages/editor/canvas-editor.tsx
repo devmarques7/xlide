@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Bold, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Bold, Layers, CaseUpper, ClipboardPaste, Copy, CopyPlus, ImagePlus, Italic, Lock, LockOpen, Minus, Plus, Redo2, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 import { type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -195,6 +195,20 @@ export function CanvasEditor({
     const zs = cur.els.map((x) => x.z ?? 1);
     patchEl(id, { z: top ? Math.max(...zs) + 1 : Math.min(...zs) - 1 });
   };
+  /** Moves a layer one step up or down the stack (swaps with its neighbour). */
+  const step = (id: string, dir: 1 | -1) => {
+    const order = [...cur.els].sort((a, b) => (a.z ?? 1) - (b.z ?? 1));
+    const i = order.findIndex((x) => x.id === id);
+    const j = i + dir;
+    if (j < 0 || j >= order.length) return;
+    const za = order[i].z ?? i + 1;
+    const zb = order[j].z ?? j + 1;
+    const [a, b] = za === zb ? [zb + dir, za] : [zb, za];
+    commit({ ...cur, els: cur.els.map((x) => (x.id === order[i].id ? { ...x, z: a } : x.id === order[j].id ? { ...x, z: b } : x)) });
+  };
+  const layerName = (e: CanvasEl) =>
+    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+  const [layersOpen, setLayersOpen] = useState(true);
   const undo = () => {
     const p = past.current.pop();
     if (!p) return;
@@ -210,10 +224,25 @@ export function CanvasEditor({
 
   /* pointer: move and resize, in page px (screen px / scale), with snapping to the page centre and edges */
   const toPage = (e: { clientX: number; clientY: number }) => ({ x: e.clientX / (fit.k || 1), y: e.clientY / (fit.k || 1) });
+  /** Elements under a screen point, top first. */
+  const stackAt = (clientX: number, clientY: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || !fit.k) return [];
+    const px = (clientX - r.left - fit.x) / fit.k;
+    const py = (clientY - r.top - fit.y) / fit.k;
+    return [...cur.els].filter((x) => px >= x.x && px <= x.x + x.w && py >= x.y && py <= x.y + x.h).sort((a, b) => (b.z ?? 1) - (a.z ?? 1));
+  };
   const begin = (e: RPointerEvent, id: string, mode: Drag["mode"]) => {
     const target = cur.els.find((x) => x.id === id);
     if (!target || editing === id) return;
     e.stopPropagation();
+    // ⌘/Alt + click: select the next layer below, even if it is covered
+    if (mode === "move" && (e.altKey || e.metaKey)) {
+      const stack = stackAt(e.clientX, e.clientY);
+      const i = stack.findIndex((x) => x.id === sel);
+      setSel((stack[i + 1] ?? stack[0])?.id ?? null);
+      return;
+    }
     setSel(id);
     if (target.lock) return;
     const p = toPage(e);
@@ -493,7 +522,7 @@ export function CanvasEditor({
                 .map((e) => (
                   <div
                     key={e.id}
-                    style={{ ...boxStyle(e), cursor: e.lock ? "default" : editing === e.id ? "text" : "move" }}
+                    style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: e.lock && sel !== e.id ? "none" : undefined }}
                     onPointerDown={(ev) => begin(ev, e.id, "move")}
                     onDoubleClick={(ev) => {
                       ev.stopPropagation();
@@ -599,6 +628,40 @@ export function CanvasEditor({
             </span>
           )}
         </div>
+      </div>
+      {/* layers: every element, top first, to reach anything that is covered or locked */}
+      <div className="border border-border bg-background text-xs">
+        <button type="button" onClick={() => setLayersOpen((v) => !v)} className="flex w-full items-center gap-2 px-2 py-2 text-left">
+          <Layers className="size-4" /> <span className="label-xs">{t("cv.layers")}</span>
+          <span className="text-muted-foreground">· {cur.els.length}</span>
+          <span className="ml-auto text-muted-foreground">{layersOpen ? "−" : "+"}</span>
+        </button>
+        {layersOpen && (
+          <ul className="max-h-64 overflow-y-auto border-t border-border">
+            {[...cur.els]
+              .sort((a, b) => (b.z ?? 1) - (a.z ?? 1))
+              .map((e, i, arr) => (
+                <li key={e.id} className={cn("flex items-center gap-2 border-b border-border px-2 py-1 last:border-b-0", sel === e.id && "bg-accent")}>
+                  <button type="button" onClick={() => (setSel(e.id), setEditing(null))} className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left">
+                    <span className="grid size-7 shrink-0 place-items-center overflow-hidden border border-border" style={{ background: e.kind === "box" ? e.bg : e.kind === "text" ? (e.bg ?? cur.bg) : undefined }}>
+                      {e.kind === "image" && e.src ? <img src={e.src} alt="" className="size-full object-cover" /> : e.kind === "text" ? <span style={{ color: e.color, fontFamily: e.font }}>Aa</span> : e.kind === "html" ? <span className="text-muted-foreground">◇</span> : null}
+                    </span>
+                    <span className={cn("truncate", e.lock && "text-muted-foreground")}>{layerName(e)}</span>
+                    {e.opacity != null && <span className="text-muted-foreground tabular-nums">{Math.round(e.opacity * 100)}%</span>}
+                  </button>
+                  <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, 1)} disabled={i === 0} aria-label={t("cv.up")} title={t("cv.up")}>
+                    <ArrowUp />
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" onClick={() => step(e.id, -1)} disabled={i === arr.length - 1} aria-label={t("cv.down")} title={t("cv.down")}>
+                    <ArrowDown />
+                  </Button>
+                  <Button variant="ghost" size="icon-sm" onClick={() => patchEl(e.id, { lock: !e.lock })} aria-label={t("cv.lock")} title={t("cv.lock")}>
+                    {e.lock ? <Lock /> : <LockOpen />}
+                  </Button>
+                </li>
+              ))}
+          </ul>
+        )}
       </div>
       <p className="label-xs text-muted-foreground">{t("cv.hint")}</p>
 
