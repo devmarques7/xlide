@@ -134,6 +134,7 @@ export function cleanMoodItem(raw) {
   if (/^#[0-9a-f]{3,8}$/i.test(raw?.bg ?? "")) it.bg = raw.bg;
   if (["left", "center", "right"].includes(raw?.align)) it.align = raw.align;
   if (raw?.upper) it.upper = true;
+  if (raw?.search) it.search = true;
   if (type === "color" && (raw?.style === "dot" || raw?.style === "card")) it.style = raw.style;
   const group = str(raw?.group, 40);
   if (group) it.group = group;
@@ -649,6 +650,7 @@ const TOOLS = [
               bg: { type: "string", description: "Background colour hex for a text tile." },
               align: { type: "string", enum: ["left", "center", "right"] },
               upper: { type: "boolean", description: "Uppercase." },
+              search: { type: "boolean", description: "text items: each line after the first becomes a search the person can click (Pinterest, Google Images) or copy. Use for lists of image-search keywords." },
               tracking: { type: "number", description: "Letter spacing in em (e.g. 0.05)." },
               style: { type: "string", enum: ["card", "dot"], description: "color items: dot = round swatch with name + hex underneath." },
               group: { type: "string", description: "Optional tag to find/replace a set of items later." },

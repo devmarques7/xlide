@@ -88,6 +88,8 @@ export interface MoodItem {
   bg?: string;
   align?: "left" | "center" | "right";
   upper?: boolean;
+  /** text items: every line after the first is a clickable image search. */
+  search?: boolean;
   /** color items: "dot" = round swatch with name + hex underneath. */
   style?: "card" | "dot";
   /** Tag for a set of items (brand_sheet uses "brand"). */

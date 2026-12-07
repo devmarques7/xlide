@@ -1113,6 +1113,7 @@ function ItemView({ item: it, source, box: b, accent, editing, readOnly, onEdit,
       const body = editing ? <div className="w-full">{fontRow}{area(source.text ?? "", (v) => onEdit({ text: v }), t("mood.textPlaceholder"), style)}</div> : (
         <p className="w-full break-words whitespace-pre-wrap" style={style}>{it.text || <span className="opacity-30">{t("mood.textPlaceholder")}</span>}</p>
       );
+      if (it.search && !editing) return <SearchList text={it.text ?? ""} style={style} bg={it.bg} />;
       if (!it.bg) return body;
       // A colour application: the text on its brand ground, centred like a post.
       return (
@@ -1251,6 +1252,67 @@ function Widths({ value, onPick }: { value: number; onPick: (w: number) => void 
           <span className="block bg-[#161615]" style={{ width: Math.min(16, w + 4), height: Math.min(16, w + 4), borderRadius: 999 }} />
         </button>
       ))}
+    </div>
+  );
+}
+
+/**
+ * A list of image searches: the first line is the heading, every other line is a
+ * search. Clicking the line opens it on Pinterest; G opens Google Images; ⧉ copies it.
+ */
+function SearchList({ text, style, bg }: { text: string; style: CSSProperties; bg?: string }) {
+  const { t } = usePrefs();
+  const lines = text.split("\n").map((l) => l.trim());
+  const head = lines[0] ?? "";
+  const terms = lines.slice(1).filter(Boolean);
+  const dark = bg ? luminance(bg) < 0.45 : false;
+  const muted = dark ? "rgb(255 255 255 / 0.55)" : "rgb(0 0 0 / 0.45)";
+  const hover = dark ? "hover:bg-white/10" : "hover:bg-black/5";
+  const stop = { onPointerDown: (e: RPointerEvent) => e.stopPropagation() };
+  const copy = (q: string) =>
+    navigator.clipboard.writeText(q).then(() => toast(t("mood.searchCopied")), () => toast(q));
+  return (
+    <div className="flex size-full flex-col overflow-hidden" style={{ background: bg, padding: 20, color: style.color }}>
+      <p className="mb-2 font-semibold" style={{ ...style, fontSize: 13, letterSpacing: "0.04em" }}>{head}</p>
+      <ul className="flex flex-col">
+        {terms.map((q, i) => (
+          <li key={i} className={cn("group/s flex items-center gap-1", hover)}>
+            <a
+              {...stop}
+              href={`https://www.pinterest.com/search/pins/?q=${encodeURIComponent(q)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="min-w-0 flex-1 truncate py-1 pl-1 hover:underline"
+              style={{ fontSize: style.fontSize, fontFamily: style.fontFamily }}
+              title={t("mood.searchPinterest")}
+            >
+              {q}
+            </a>
+            <a
+              {...stop}
+              href={`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="grid size-6 shrink-0 place-items-center text-[11px] font-semibold opacity-0 group-hover/s:opacity-100"
+              style={{ color: muted }}
+              title={t("mood.searchGoogle")}
+            >
+              G
+            </a>
+            <button
+              {...stop}
+              type="button"
+              onClick={() => copy(q)}
+              className="grid size-6 shrink-0 place-items-center opacity-0 group-hover/s:opacity-100"
+              style={{ color: muted }}
+              title={t("mood.searchCopy")}
+              aria-label={t("mood.searchCopy")}
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
