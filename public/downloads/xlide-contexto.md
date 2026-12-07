@@ -99,7 +99,7 @@ Campos de texto (por língua): `eyebrow`, `title`, `subtitle`, `body`, `cta`. Es
 | `moodboard` | Painel de referências |
 | `contact` | Contato / encerramento |
 | `lyrics` | Letra de música |
-| `art` | Canvas livre (como o Canva): `canvas: { bg, els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), text {pt,en,nl} (parte do texto em outra cor: `{#FF4D1F}palavras{/}`), font, size, weight, upper, color, bg, src, fit, gray, html, lock, z }] }`. No editor cada elemento se arrasta, redimensiona, troca cor/fonte pelo brand kit; dois cliques editam o texto ou trocam a imagem. Sem `canvas`, o `body` pode trazer HTML/CSS fechado. |
+| `art` | Canvas livre (como o Canva): `canvas: { bg, els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), text {pt,en,nl} (parte do texto em outra cor: `{#FF4D1F}palavras{/}`), font, fontRole heading|body|accent, size, weight, upper, color, bg, src, fit, crop, gray, html, group, lock, z }] }`. Linha = `box` fina (espessura = lado fino) ou `html` com `stroke-width`. No editor cada elemento se arrasta, redimensiona, troca cor/fonte pelo brand kit; dois cliques editam o texto ou trocam a imagem; um clique no fundo seleciona a página e dois cliques no fundo escrevem ali. No celular/tablet vira um pôster de uma tela só (sem rolagem). Sem `canvas`, o `body` pode trazer HTML/CSS fechado. |
 
 Fontes (`font`): `grotesk`, `serif`, `condensed`, `mono` ou o nome de qualquer família do catálogo (~2100, `search_fonts`) ou importada (`add_font`). Catálogo: `GET /api/fonts?q=&category=`.
 
@@ -120,6 +120,7 @@ Estados: `rascunho` → `salvo` → `feito` · `arquivado` · `lixeira`. Transi�
 ## Ferramentas do MCP
 
 - **Decks:** `list_decks`, `get_deck`, `create_deck`, `add_slides`, `update_slide`, `move_slide`, `remove_slides`, `deck_links`
+- **Canvas e animação:** `get_slide` (slide inteiro com os elementos do canvas), `edit_canvas` (update/add/remove por id, `line_width`), `set_animation` (entrada dos itens: deck ou slides)
 - **Identidade e pedidos:** `get_deck_identity`, `set_deck_identity`, `list_ai_requests`, `resolve_ai_request`
 - **Línguas:** `missing_translations`, `add_translations`
 - **Brand kits:** `list_brands`, `get_brand`, `save_brand`, `apply_brand`

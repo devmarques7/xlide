@@ -43,6 +43,14 @@ Princípios de design do XLIDE:
 - Fundos por link (imagem ou vídeo `https://…`) valem em slides e músicas. **Ajuste do fundo** (fundo claro ou vivo demais atrás da letra): `update_song` com `brightness` (ex. 0.6), `saturation` (0 = preto e branco), `contrast` e `blur` (px). No editor: Estilo → Fundo → Ajustar o fundo. Vale também para slides de deck (`update_slide`) e itens do programa (`update_program_item`): o projetor mostra cada item com o fundo, a fonte e o ajuste dele. Brand kit pode ter `slides.song_bgs` (rotação de fundos: cada música pega o próximo) — `apply_brand` com `folder` aplica numa pasta inteira.
 - Avisos: um aviso por slide, data e hora no `eyebrow`, chamada no `title`, onde/como no `subtitle`.
 
+### Canvas (layout `art`), celular e animação
+
+- **Canvas editável:** prefira `canvas: { bg, els: [...] }` ao HTML no `body` — cada elemento se move e troca cor/fonte no editor. Página 1920×1080. Use `fontRole: heading|body|accent` para o texto seguir as fontes da identidade; `group` (mesmo id) para itens que andam juntos.
+- **Linhas:** `box` fina (h 1–24 na horizontal, w 1–24 na vertical; `bg` = cor; a espessura é o lado fino) ou `html` com SVG de traço (`stroke-width`). No editor: clique na linha → Linha → Espessura.
+- **Editar sem apagar o resto:** `get_slide` (lê todos os elementos com id e a espessura das linhas) → `edit_canvas` com `update: [{ id, ...campos }]` (só o que muda; `text` vale para a língua `lang`; `line_width` muda a espessura mantendo o centro), `add` e `remove`. Só use `update_slide` com `canvas` para refazer o slide inteiro.
+- **Celular e tablet:** o canvas vira um **pôster de uma tela só, sem rolagem** — fotos encolhem e vão para os cantos onde estavam; só depois o texto diminui. Então: textos essenciais e curtos, no máximo ~6 fotos por slide, e cada foto do lado (esquerda/direita) em que deve aparecer. Confira na aba **Aparelhos** do editor.
+- **Animação de entrada:** `set_animation` com `style` `fade` (aparecer), `side` (da lateral, cada item pelo seu lado), `top` (de cima), `drop` (cair com quique), `reveal` (cortina) ou `none`; `seq: true` = um de cada vez na ordem de leitura; `speed` `fast|normal|slow`. Sem `slides` vale para o deck; com `slides` só para eles (`inherit` volta ao do deck). Também dá para mandar `entry` em `create_deck` e em cada slide. Sugestão: `fade` ou `reveal` em decks institucionais, `side`/`drop` em capas e aberturas, `none` em slides densos de tabela. Vale em Apresentar, `/view`, site e Aparelhos; no editor é a aba **Animação**.
+
 ## 2 · Músicas
 
 - `create_song` com `youtube_url` (letra e tempos das legendas) e/ou `lyrics` colada. `[Verso]`, `[Refrão]`, `[Ponte]` marcam seções; linha em branco separa slides. `lines_per_slide` 2 é o padrão para projeção.

@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
 import { Fragment, type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -697,6 +697,9 @@ export function CanvasEditor({
             </Button>
             <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 760, y: 340, w: 400, h: 400, bg: colors[0] })}>
               <Square /> {t("cv.box")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 360, y: 539, w: 1200, h: 2, bg: luma(cur.bg ?? "#111111") > 0.55 ? "#111111" : "#FFFFFF" })}>
+              <Minus /> {t("cv.line")}
             </Button>
             <span className="mx-1 h-6 w-px bg-border" />
             <Button variant="ghost" size="sm" onClick={() => paste()} disabled={!hasClip} title={t("cv.pasteHint")}>

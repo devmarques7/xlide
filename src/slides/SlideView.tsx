@@ -1,8 +1,8 @@
 import { ArrowUpRight, CornerDownRight } from "lucide-react";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LogoGlyph } from "@/components/logo";
 import { ICONS } from "@/lib/icons";
-import { tx, type Locale, type LText, type Slide } from "@/lib/types";
+import { tx, type EntryAnim, type Locale, type LText, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { onAccent, useLook } from "./look";
 import { loadFont } from "./fonts";
@@ -28,10 +28,76 @@ interface Props {
   /** Run background motion (big preview and presenting; thumbnails stay still). */
   animate?: boolean;
   className?: string;
+  /** Entry animation to use instead of the slide's / deck's (editor preview). */
+  entry?: EntryAnim;
+  /** Change it to play the entry animation again. */
+  replay?: number;
 }
 
-export function SlideView({ slide, lang, fallback, live, scale = 1, animate, className }: Props) {
+const REDUCED = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const ENTRY_SPEED = { fast: [0.45, 0.07], normal: [0.75, 0.13], slow: [1.15, 0.22] } as const;
+/** The items that come in: canvas elements, flow blocks, or the blocks of a layout. */
+function entryItems(root: HTMLElement): HTMLElement[] {
+  const cv = root.querySelector<HTMLElement>(".xs-cv");
+  if (cv) return [...cv.children] as HTMLElement[];
+  const flow = root.querySelector(".xs-flow");
+  if (flow) return ([...flow.querySelectorAll<HTMLElement>("[data-it]")]).filter((n) => !n.parentElement?.closest("[data-it]"));
+  let box = root.firstElementChild as HTMLElement | null;
+  while (box && box.children.length === 1) box = box.firstElementChild as HTMLElement | null;
+  return box ? ([...box.children] as HTMLElement[]) : [];
+}
+/** Plays the entry animation: orders the items as they are read, sets their side and distance. */
+export function useEntry(ref: React.RefObject<HTMLElement | null>, entry: EntryAnim | undefined, on: boolean, deps: unknown[]) {
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    root.removeAttribute("data-run");
+    if (!on || !entry || entry.style === "none" || REDUCED()) return;
+    let raf = 0;
+    let tries = 0;
+    const play = () => {
+    const box = root.getBoundingClientRect();
+    const found = box.width ? entryItems(root) : [];
+    // the canvas draws its page one frame later (it measures its box first): wait for it
+    if (!found.length) return void (tries++ < 20 && (raf = requestAnimationFrame(play)));
+    const items = found
+      .map((n) => ({ n, r: n.getBoundingClientRect() }))
+      .filter((x) => x.r.width > 0 && x.r.height > 0)
+      // reading order: rows (a small tolerance), then left to right
+      .sort((a, b) => (Math.abs(a.r.top - b.r.top) > box.height * 0.04 ? a.r.top - b.r.top : a.r.left - b.r.left));
+    const [dur, step] = ENTRY_SPEED[entry.speed ?? "normal"];
+    items.forEach(({ n, r }, i) => {
+      const k = n.offsetWidth ? r.width / n.offsetWidth : 1; // the canvas page is scaled: distances in its own px
+      n.setAttribute("data-it", "");
+      n.style.setProperty("--i", String(entry.seq === false ? 0 : Math.min(i, 24)));
+      n.style.setProperty("--dir", r.left + r.width / 2 < box.left + box.width / 2 ? "-1" : "1");
+      n.style.setProperty("--mv", `${Math.round((box.width * 0.07) / (k || 1))}px`);
+    });
+    root.style.setProperty("--xs-dur", `${dur}s`);
+    root.style.setProperty("--xs-step", `${step}s`);
+    void root.offsetWidth; // restart the animation
+    root.setAttribute("data-run", "");
+    };
+    play();
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+export function SlideView({ slide, lang, fallback, live, scale = 1, animate, className, entry: entryProp, replay }: Props) {
   const look = useLook();
+  const root = useRef<HTMLDivElement>(null);
+  const entry = entryProp ?? slide.entry ?? look.entry;
+  const [poster, setPoster] = useState(false);
+  // the canvas switches between page and poster with the size: play again when it does
+  useEffect(() => {
+    const n = root.current;
+    if (!n || !(live || animate) || !entry || entry.style === "none") return;
+    const ro = new ResizeObserver(() => setPoster(n.clientWidth / Math.max(1, n.clientHeight) < 0.9 || n.clientWidth < 640));
+    ro.observe(n);
+    return () => ro.disconnect();
+  }, [live, animate, entry]);
+  useEntry(root, entry, !!(live || animate), [slide.id, entry?.style, entry?.seq, entry?.speed, replay, lang, poster, !!(live || animate)]);
   const T = (v: LText | undefined) => tx(v, lang, fallback);
   const Layout = LAYOUT_COMPONENTS[slide.layout] ?? Statement;
   const pitch = slide.layout.startsWith("pitch-");
@@ -54,6 +120,8 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
       data-tone={tone}
       data-live={live ? "" : undefined}
       data-animate={animate || live ? "" : undefined}
+      data-entry={(live || animate) && entry && entry.style !== "none" && !REDUCED() ? entry.style : undefined}
+      ref={root}
       style={
         {
           "--k": scale,

@@ -67,7 +67,7 @@ function Section({ deck, slide, i, lang, narrow }: { deck: Presentation; slide: 
       </div>
       <div style={{ padding: narrow ? 0 : `clamp(16px, 3vw, 40px) ${pad}` }}>
         {flow ? (
-          <CanvasFlow canvas={slide.canvas!} lang={lang} fallback={fb} />
+          <CanvasFlow canvas={slide.canvas!} lang={lang} fallback={fb} height="max(420px, calc(100svh - 120px))" />
         ) : (
           <div
             className="relative mx-auto overflow-hidden"

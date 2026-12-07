@@ -83,7 +83,9 @@ const NUM = (v, d) => (typeof v === "number" && isFinite(v) ? v : d);
 function cleanCanvas(c) {
   const els = (c.els || []).filter((e) => e && EL_KINDS.includes(e.kind)).slice(0, 120).map((e, i) => {
     const o = { id: String(e.id || rid("e_")), kind: e.kind, x: NUM(e.x, 0), y: NUM(e.y, 0), w: Math.max(1, NUM(e.w, 400)), h: Math.max(1, NUM(e.h, 200)) };
-    for (const k of ["z", "rot", "opacity", "size", "weight", "tracking", "lh", "radius", "bri", "con", "sat", "blur"]) if (typeof e[k] === "number") o[k] = e[k];
+    for (const k of ["z", "rot", "opacity", "size", "weight", "tracking", "lh", "radius", "bri", "con", "sat", "blur", "crop"]) if (typeof e[k] === "number") o[k] = e[k];
+    if (typeof e.group === "string" && e.group) o.group = e.group.slice(0, 40);
+    if (FONT_ROLES.includes(e.fontRole)) o.fontRole = e.fontRole;
     for (const k of ["italic", "upper", "stroke", "gray", "lock"]) if (typeof e[k] === "boolean") o[k] = e[k];
     for (const k of ["font", "color", "bg", "src", "pos"]) if (typeof e[k] === "string" && e[k]) o[k] = e[k].slice(0, k === "src" ? 3000000 : 200);
     if (["left", "center", "right"].includes(e.align)) o.align = e.align;
@@ -95,6 +97,29 @@ function cleanCanvas(c) {
   });
   return { ...(typeof c.bg === "string" ? { bg: c.bg } : {}), els };
 }
+const FONT_ROLES = ["heading", "body", "accent"];
+/* animação de entrada dos itens (deck.entry / slide.entry) */
+const ENTRY_STYLES = ["none", "fade", "side", "top", "drop", "reveal"];
+const ENTRY_SPEEDS = ["fast", "normal", "slow"];
+function cleanEntry(v) {
+  if (v == null || v === "" || v === "inherit") return undefined;
+  const e = typeof v === "string" ? { style: v } : v;
+  if (!ENTRY_STYLES.includes(e.style)) throw new Error(`Animação desconhecida: ${e.style}. Use ${ENTRY_STYLES.join(", ")}.`);
+  return { style: e.style, seq: e.seq !== false, speed: ENTRY_SPEEDS.includes(e.speed) ? e.speed : "normal" };
+}
+/* um elemento do canvas para leitura: o texto na língua pedida (as outras ficam com o id) */
+const elBrief = (e, l) => ({ ...e, ...(e.text != null ? { text: typeof e.text === "string" ? e.text : txt(e.text, l), text_langs: typeof e.text === "string" ? undefined : Object.keys(e.text) } : {}), ...(e.src && e.src.startsWith("data:") ? { src: `(imagem embutida, ${Math.round(e.src.length / 1024)} KB)` } : {}), ...(e.html && e.html.length > 4000 ? { html: e.html.slice(0, 4000) + "…(cortado)" } : {}) });
+/* linha = bloco fino (box com h ou w ≤ 24) ou desenho com traço (html com stroke-width / border) */
+const isLineEl = (e) => (e.kind === "box" && Math.min(e.w, e.h) <= 24) || (e.kind === "html" && /<(line|path|polyline)\b|stroke-width|border(-\w+)?:\s*[\d.]+px/i.test(e.html || ""));
+function setLineWidth(e, v) {
+  if (e.kind === "box") return e.w >= e.h ? Object.assign(e, { y: Math.round(e.y + (e.h - v) / 2), h: v }) : Object.assign(e, { x: Math.round(e.x + (e.w - v) / 2), w: v });
+  const h = e.html || "", SW = /stroke-width(=["']|:\s*)([\d.]+)/g, BW = /(border(?:-(?:top|right|bottom|left))?(?:-width)?:\s*)([\d.]+)px/g;
+  const first = [...h.matchAll(SW)][0] || [...h.matchAll(BW)][0];
+  if (!first) { e.html = h.replace(/<svg\b/i, `<svg stroke-width="${v}"`); return e; }
+  const k = v / (Number(first[2]) || 1), r2 = (n) => Math.round(n * 100) / 100;
+  e.html = h.replace(SW, (_, sep, n) => `stroke-width${sep}${r2(Number(n) * k)}`).replace(BW, (_, pre, n) => `${pre}${r2(Number(n) * k)}px`);
+  return e;
+}
 function cleanSlide(raw, lang) {
   const s = { id: raw.id || rid("s_"), layout: LAYOUTS.includes(raw.layout) ? raw.layout : "statement" };
   for (const f of TEXT_FIELDS) if (raw[f] != null) s[f] = toLText(raw[f], lang);
@@ -102,12 +127,13 @@ function cleanSlide(raw, lang) {
   if (raw.canvas && Array.isArray(raw.canvas.els)) s.canvas = cleanCanvas(raw.canvas);
   const fx = fxOf(raw, s.fx); if (fx) s.fx = fx;
   if (raw.notes != null) s.notes = toLText(raw.notes, lang);
+  { const en = cleanEntry(raw.entry); if (en) s.entry = en; }
   return s;
 }
 const deckSummary = (d) => ({ id: d.id, title: txt(d.title, d.defaultLanguage), languages: d.languages, slides: d.slides.length, updatedAt: d.updatedAt, ...(d.folder ? { folder: d.folder } : {}), ...(d.key ? { key: d.key } : {}), ...(d.notes ? { notes: d.notes } : {}) });
 /* pasta de músicas (Biblioteca → Músicas): nome livre, ex. "Cafofo" */
 const folderName = (v) => String(v || "").trim().replace(/\s+/g, " ").slice(0, 40);
-const slideOutline = (d, l) => d.slides.map((s, i) => ({ n: i + 1, id: s.id, layout: s.layout, ...Object.fromEntries(TEXT_FIELDS.filter((f) => s[f] != null).map((f) => [f, txt(s[f], l)])), ...(s.image ? { image: s.image } : {}), ...(s.canvas ? { canvas: `${s.canvas.els.length} elementos` } : {}), ...(s.ai ? { ai_request: s.ai } : {}) }));
+const slideOutline = (d, l) => d.slides.map((s, i) => ({ n: i + 1, id: s.id, layout: s.layout, ...Object.fromEntries(TEXT_FIELDS.filter((f) => s[f] != null).map((f) => [f, txt(s[f], l)])), ...(s.image ? { image: s.image } : {}), ...(s.canvas ? { canvas: `${s.canvas.els.length} elementos (get_slide para ler)` } : {}), ...(s.entry ? { entry: s.entry } : {}), ...(s.ai ? { ai_request: s.ai } : {}) }));
 
 /* ── identidade do deck (cores, tipografia, referências, tom) e pedidos para a IA ── */
 const ROLES = ["primary", "background", "text", "accent", "support"];
@@ -183,7 +209,7 @@ function trackOf(t, vol) {
 const progSummary = (p) => ({ id: p.id, title: p.title, date: p.service_date, starts: p.starts_at, status: p.status, live: p.is_live, items: (p.doc.items || []).length, minutes: Math.round((p.doc.items || []).reduce((a, b) => a + (b.planned || 0), 0) / 60) });
 
 const S = (props, required = []) => ({ type: "object", properties: props, required });
-const slideProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo: wash:<ember|amber|crimson|dusk|ocean|midnight|teal|mist|gold>, loop:<id YouTube>, plain:<papel|tinta|grade|coluna|sabado|brasa>, ou URL de imagem/vídeo (inclusive fundos importados do Pinterest: list_backgrounds / import_background)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] }, section: { type: "string", enum: ["intro", "verse", "prechorus", "chorus", "bridge", "tag", "instrumental", "outro"] }, repeat: { type: "number" }, at: { type: "number", description: "Segundo da música em que o slide entra" }, notes: { type: "string", description: "Notas do apresentador" }, layout: { type: "string", enum: LAYOUTS }, eyebrow: { type: "string" }, title: { type: "string" }, subtitle: { type: "string" }, body: { type: "string", description: "Texto. No layout art: o HTML/CSS do slide inteiro (tela de 1920×1080; pode trazer <link> de fontes e <style>; sem scripts). Textos por língua no mesmo HTML: <span lang=\"pt\">…</span><span lang=\"en\">…</span><span lang=\"nl\">…</span>, só a língua escolhida aparece. Mande body igual para todas as línguas." }, cta: { type: "string" }, image: { type: "string", description: "URL https real de imagem" }, canvas: { type: "object", description: "Layout art editável como no Canva: { bg: \"#hex\", els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), z, text: { pt, en, nl } ou string (cor em parte do texto: {#FF4D1F}palavras{/}), font, size, weight, italic, upper, tracking (em), lh, align, stroke (contorno), color, bg, radius, src (imagem), fit cover|contain, pos, gray (P&B), bri/con/sat (1 = original), blur (px), html (bloco desenhado: logo, grid; textos por língua com <span lang>), lock }] }. Cada elemento se move, redimensiona e troca cor/fonte no editor." } };
+const slideProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo: wash:<ember|amber|crimson|dusk|ocean|midnight|teal|mist|gold>, loop:<id YouTube>, plain:<papel|tinta|grade|coluna|sabado|brasa>, ou URL de imagem/vídeo (inclusive fundos importados do Pinterest: list_backgrounds / import_background)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] }, section: { type: "string", enum: ["intro", "verse", "prechorus", "chorus", "bridge", "tag", "instrumental", "outro"] }, repeat: { type: "number" }, at: { type: "number", description: "Segundo da música em que o slide entra" }, notes: { type: "string", description: "Notas do apresentador" }, layout: { type: "string", enum: LAYOUTS }, eyebrow: { type: "string" }, title: { type: "string" }, subtitle: { type: "string" }, body: { type: "string", description: "Texto. No layout art: o HTML/CSS do slide inteiro (tela de 1920×1080; pode trazer <link> de fontes e <style>; sem scripts). Textos por língua no mesmo HTML: <span lang=\"pt\">…</span><span lang=\"en\">…</span><span lang=\"nl\">…</span>, só a língua escolhida aparece. Mande body igual para todas as línguas." }, cta: { type: "string" }, image: { type: "string", description: "URL https real de imagem" }, canvas: { type: "object", description: "Layout art editável como no Canva: { bg: \"#hex\", els: [{ kind: text|image|box|html, x, y, w, h (px numa página 1920×1080), z, text: { pt, en, nl } ou string (cor em parte do texto: {#FF4D1F}palavras{/}), font, fontRole heading|body|accent (segue as fontes da identidade do deck), size, weight, italic, upper, tracking (em), lh, align, stroke (contorno), color, bg, radius, src (imagem), fit cover|contain, pos, crop (zoom da foto, 1–4), gray (P&B), bri/con/sat (1 = original), blur (px), html (bloco desenhado: logo, grid; textos por língua com <span lang>), group (mesmo id = movem juntos), lock }] }. LINHA = box fina (h 1–24 para horizontal, w 1–24 para vertical; bg = cor; a espessura é o lado fino) ou html com SVG de traço (stroke-width). Cada elemento se move, redimensiona e troca cor/fonte no editor. Para mudar só alguns elementos use edit_canvas (não precisa reenviar o canvas inteiro)." }, entry: { type: ["object", "string"], description: "Animação de entrada só deste slide: { style: none|fade|side|top|drop|reveal, seq (um de cada vez, padrão true), speed fast|normal|slow }. \"inherit\" ou \"\" volta para a do deck." } };
 const itemProps = { ...FX_PROPS, bg: { type: "string", description: "Fundo do item na tela: wash:/plain:/loop:<id YouTube>, ou link de imagem/vídeo (inclusive os importados: list_backgrounds / import_background, ex. pins do Pinterest)" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono ou qualquer família (search_fonts / fontes do brand kit)" }, eyebrow: { type: "string", description: "Rótulo pequeno acima do título" }, ink: { type: "string", description: "Cor do texto (#hex)" }, type: { type: "string", enum: ITEM_TYPES }, title: { type: "string" }, minutes: { type: "number" }, text: { type: "string" }, owner: { type: "string" }, area: { type: "string", enum: ["music", "sound", "comms", "pulpit"] }, deck_id: { type: "string" }, song_id: { type: "string" }, media: { type: "string", description: "Link do YouTube, Vimeo, Spotify ou arquivo, para itens media (o vídeo toca no projetor)" }, mute: { type: "boolean", description: "Só para vídeo (item media): true = toca SEM o áudio original do vídeo; o som da tela vem de `track` (a trilha que a pessoa escolheu). false volta o áudio do vídeo." }, advance: { type: "string", enum: ["auto", "manual"] }, public: { type: "boolean" }, track: { type: "string", description: "Trilha de fundo desta tela (toca no computador do console → mesa de som): off, mix1, mix2, ou link/id do YouTube de uma faixa. Com mute: true, é ela que toca por cima do vídeo sem som." }, track_volume: { type: "number" }, layout: { type: "string", description: "Layout da tela: centro, contagem, esquerda, rodape, ou os do Cafofo: cf-welcome (boas-vindas pôster Sun + contagem), cf-count (boas-vindas com contagem sobre vídeo), cf-cover (capa com a marca), cf-poster (pôster Archivo caixa-alta), cf-quote (frase [ ] em Lexend), cf-info (título + texto). ==palavra== destaca." }, slides: { type: "array", description: "Vários slides no mesmo item (ex. 'O que é o Cafofo'): [{ eyebrow, title, text, bg, ink }]. O primeiro substitui os textos do item na tela (o título do item fica limpo na lista).", items: { type: "object" } }, per: { type: "object", description: "Layout por slide: { \"1\": \"cf-poster\", \"2\": \"cf-quote\" } (índice a partir de 0)" }, frame: { type: "object", description: "Moldura da marca: { foot: \"linha 1\\nlinha 2\", pageLabel: \"Page\", mark: true, dots: true } — rodapé, a marca e o círculo das quatro cores" }, vloop: { type: "boolean", description: "Vídeo de fundo: false = toca uma vez e para no último quadro (ex. intro do Cafofo)" }, poster: { type: "string", description: "Imagem mostrada antes de o vídeo de fundo tocar (e se o navegador não deixar tocar)" } };
 
 export const LIVE_TOOLS = [
@@ -207,7 +233,7 @@ export const LIVE_TOOLS = [
   { name: "retime_song", description: "Acerta os tempos da letra de uma música que já existe, para os slides seguirem a música ao dar play (mesmo id, pasta e visual). Usa o vídeo da música ou outro youtube_url (o áudio que vai tocar passa a ser esse). offset (segundos, + atrasa, − adianta) corrige um deslocamento fixo.", inputSchema: S({ deck_id: { type: "string" }, youtube_url: { type: "string" }, offset: { type: "number" } }, ["deck_id"]) },
   { name: "update_song", description: "Ajusta uma música já criada: pasta (folder, Biblioteca → Músicas; \"\" tira da pasta), tom (key, ex. \"C\", \"A\"), notas para a banda (notes, ex. \"Am · G · F\"), título, o look da letra em todos os slides (bg, font, tone) e o ajuste do fundo (brightness, saturation, contrast: 1 = original, ex. 0.6 = mais escuro, saturation 0 = preto e branco; blur em px).", inputSchema: S({ deck_id: { type: "string" }, brightness: { type: "number" }, saturation: { type: "number" }, contrast: { type: "number" }, blur: { type: "number" }, folder: { type: "string" }, key: { type: "string" }, notes: { type: "string" }, title: { type: "string" }, bg: { type: "string" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] } }, ["deck_id"]) },
   { name: "get_deck", description: "Lê um deck: cada slide com posição, id, layout e textos na língua pedida.", inputSchema: S({ deck_id: { type: "string" }, lang: { type: "string", enum: LANGS } }, ["deck_id"]) },
-  { name: "create_deck", description: "Cria um deck inteiro em uma chamada (título, línguas e todos os slides). Textos na língua `lang`; depois use add_translations para as outras. Pode já levar a identidade (mesmos campos de set_deck_identity).", inputSchema: S({ brand_id: { type: "string", description: "Brand kit (id ou nome, ex. Cafofo): aplica cores, fontes e o visual padrão dos slides. Veja list_brands." }, title: { type: "string" }, lang: { type: "string", enum: LANGS }, languages: { type: "array", items: { type: "string", enum: LANGS } }, slides: { type: "array", items: S(slideProps) }, identity: { type: "object", description: "palette, fonts, references, mood, notes, board_id" } }, ["title", "slides"]) },
+  { name: "create_deck", description: "Cria um deck inteiro em uma chamada (título, línguas e todos os slides). Textos na língua `lang`; depois use add_translations para as outras. Pode já levar a identidade (mesmos campos de set_deck_identity).", inputSchema: S({ brand_id: { type: "string", description: "Brand kit (id ou nome, ex. Cafofo): aplica cores, fontes e o visual padrão dos slides. Veja list_brands." }, title: { type: "string" }, lang: { type: "string", enum: LANGS }, languages: { type: "array", items: { type: "string", enum: LANGS } }, slides: { type: "array", items: S(slideProps) }, identity: { type: "object", description: "palette, fonts, references, mood, notes, board_id" }, entry: { type: ["object", "string"], description: "Animação de entrada dos itens em todos os slides: { style: none|fade|side|top|drop|reveal, seq (um de cada vez, padrão true), speed fast|normal|slow }" } }, ["title", "slides"]) },
   { name: "get_deck_identity", description: "Lê a identidade de um deck (cores, tipografia, referências, tom, regras), o board ligado (mapa mental + moodboard) e os pedidos abertos para a IA. Leia antes de criar ou melhorar slides do deck.", inputSchema: S({ deck_id: { type: "string" } }, ["deck_id"]) },
   { name: "set_deck_identity", description: "Grava a identidade do deck (só os campos enviados): palette [{hex, name, role: primary|background|text|accent|support}], fonts {heading, body} (Google Fonts/Fontshare), references [{url, note}], mood, notes, board_id, apply. Com apply (padrão), a cor principal vira o destaque e as fontes valem nos slides.", inputSchema: S({ deck_id: { type: "string" }, palette: { type: "array", items: S({ hex: { type: "string" }, name: { type: "string" }, role: { type: "string", enum: ROLES } }, ["hex"]) }, fonts: S({ heading: { type: "string" }, body: { type: "string" } }), references: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) }, mood: { type: "string" }, notes: { type: "string" }, board_id: { type: "string" }, apply: { type: "boolean" } }, ["deck_id"]) },
   { name: "list_ai_requests", description: "Pedidos abertos para a IA feitos no editor (deck inteiro ou um slide), com o texto do pedido. Sem deck_id, lista de todos os decks.", inputSchema: S({ deck_id: { type: "string" }, include_done: { type: "boolean" } }) },
@@ -220,6 +246,9 @@ export const LIVE_TOOLS = [
   { name: "add_translations", description: "Grava traduções de uma vez (slide + campo + texto) e acrescenta a língua ao deck. Use depois de missing_translations.", inputSchema: S({ deck_id: { type: "string" }, lang: { type: "string", enum: LANGS }, title: { type: "string", description: "Título do deck nessa língua" }, items: { type: "array", items: S({ slide: { type: ["string", "number"] }, field: { type: "string", enum: TEXT_FIELDS }, text: { type: "string" } }, ["slide", "field", "text"]) } }, ["deck_id", "lang", "items"]) },
   { name: "create_song", description: "Cria uma música (deck de letra) como no editor de música: do link do YouTube (letra e tempos das legendas) e/ou da letra colada ([Verso], [Refrão] marcam seções; linha em branco separa slides). Pode traduzir para outra língua. Já pode entrar numa pasta de músicas (folder, ex. \"Cafofo\") com o tom (key) e notas para a banda (notes).", inputSchema: S({ brand_id: { type: "string", description: "Brand kit (id ou nome, ex. Cafofo): aplica cores, fontes e o visual padrão dos slides. Veja list_brands." }, title: { type: "string" }, artist: { type: "string" }, youtube_url: { type: "string" }, lyrics: { type: "string" }, folder: { type: "string", description: "Pasta em Biblioteca → Músicas (nome livre; cria a pasta se não existir)" }, key: { type: "string", description: "Tom, ex. C, A, Am" }, notes: { type: "string", description: "Notas/acordes para a banda, ex. Am · G · F" }, lang: { type: "string", enum: LANGS }, translate_to: { type: "string", enum: LANGS }, lines_per_slide: { type: "number" }, bg: { type: "string" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." } }) },
   { name: "deck_links", description: "Links de um deck: editar, apresentar, tocar (música), controle remoto e a página do público.", inputSchema: S({ deck_id: { type: "string" } }, ["deck_id"]) },
+  { name: "get_slide", description: "Lê UM slide inteiro: textos, estilo, animação e, no layout art, o canvas completo (cada elemento com id, kind, x, y, w, h, z, texto na língua pedida, fonte, cor…; linhas marcadas line:true com a espessura). Use antes de edit_canvas.", inputSchema: S({ deck_id: { type: "string" }, slide: { type: ["string", "number"], description: "id ou posição 1..n" }, lang: { type: "string", enum: LANGS } }, ["deck_id", "slide"]) },
+  { name: "edit_canvas", description: "Edita elementos do canvas de um slide art sem reenviar tudo: update [{ id, ...campos }] (só os campos enviados; text vale para a língua `lang`; line_width muda a espessura de uma linha mantendo o centro), add [elementos novos], remove [ids], bg (fundo da página). Os ids vêm de get_slide.", inputSchema: S({ deck_id: { type: "string" }, slide: { type: ["string", "number"] }, lang: { type: "string", enum: LANGS }, bg: { type: "string" }, update: { type: "array", items: { type: "object" } }, add: { type: "array", items: { type: "object" } }, remove: { type: "array", items: { type: "string" } } }, ["deck_id", "slide"]) },
+  { name: "set_animation", description: "Animação de entrada dos itens quando o slide abre (Apresentar, /view, site): style none|fade (aparecer)|side (da lateral)|top (de cima)|drop (cair com quique)|reveal (revelar com cortina); seq true = um de cada vez na ordem de leitura; speed fast|normal|slow. Sem `slides` vale para o deck inteiro; com `slides` (ids ou posições) só para eles — style \"inherit\" faz esses slides voltarem a seguir o deck.", inputSchema: S({ deck_id: { type: "string" }, style: { type: "string", enum: [...ENTRY_STYLES, "inherit"] }, seq: { type: "boolean" }, speed: { type: "string", enum: ENTRY_SPEEDS }, slides: { type: "array", items: { type: ["string", "number"] } } }, ["deck_id", "style"]) },
   { name: "list_files", description: "Meus arquivos: lista por pasta (avisos, pregacao, inicio, oracao, versiculo) e estado (ativo, padrao, arquivado, lixeira).", inputSchema: S({ folder: { type: "string", enum: FOLDERS }, status: { type: "string", enum: FILE_STATUS } }) },
   { name: "save_file", description: "Cria ou atualiza um arquivo em Meus arquivos (ligado a um deck).", inputSchema: S({ id: { type: "string" }, name: { type: "string" }, folder: { type: "string", enum: FOLDERS }, deck_id: { type: "string" }, starred: { type: "boolean" } }, ["name"]) },
   { name: "set_file_status", description: "Arquiva, torna padrão, manda para a lixeira ou restaura um arquivo.", inputSchema: S({ id: { type: "string" }, status: { type: "string", enum: FILE_STATUS } }, ["id", "status"]) },
@@ -311,7 +340,55 @@ export async function callLiveTool(name, a = {}, origin = "") {
       const L = rows.map((r) => r.doc).filter((d) => d && (!f || String(d.folder || "").toLowerCase() === f));
       return { decks: L.map(deckSummary), folders: [...new Set(rows.map((r) => r.doc && r.doc.folder).filter(Boolean))] };
     }
-    case "get_deck": { const d = await loadDeck(a.deck_id); return { ...deckSummary(d), ...(d.identity ? { identity: d.identity } : {}), ...(d.ai ? { ai_request: d.ai } : {}), slides: slideOutline(d, lang) }; }
+    case "get_deck": { const d = await loadDeck(a.deck_id); return { ...deckSummary(d), ...(d.identity ? { identity: d.identity } : {}), ...(d.entry ? { entry: d.entry } : {}), ...(d.ai ? { ai_request: d.ai } : {}), slides: slideOutline(d, lang) }; }
+    case "get_slide": {
+      const d = await loadDeck(a.deck_id), i = findSlide(d, a.slide), s = d.slides[i];
+      const out = { n: i + 1, of: d.slides.length, ...slideOutline(d, lang)[i], ...Object.fromEntries(STYLE_FIELDS.filter((f) => s[f] != null).map((f) => [f, f === "notes" ? txt(s.notes, lang) : s[f]])), entry: s.entry || null, deck_entry: d.entry || null };
+      if (s.canvas) out.canvas = { bg: s.canvas.bg || "#111", page: "1920×1080", els: [...s.canvas.els].sort((x, y) => (x.z || 1) - (y.z || 1)).map((e) => ({ ...elBrief(e, lang), ...(isLineEl(e) ? { line: true, line_width: e.kind === "box" ? Math.min(e.w, e.h) : Number(((e.html || "").match(/stroke-width(?:=["']|:\s*)([\d.]+)/) || [])[1] || 1) } : {}) })) };
+      return out;
+    }
+    case "edit_canvas": {
+      const d = await loadDeck(a.deck_id), i = findSlide(d, a.slide), s = d.slides[i];
+      if (!s.canvas) { if (s.layout !== "art" && !(a.add || []).length) throw new Error("Este slide não tem canvas (layout art). Mande add com elementos ou use update_slide com canvas."); s.layout = "art"; s.canvas = { bg: "#111111", els: [] }; }
+      const els = s.canvas.els, missing = [];
+      if (typeof a.bg === "string" && a.bg) s.canvas.bg = a.bg;
+      for (const id of a.remove || []) { const k = els.findIndex((e) => e.id === id); k < 0 ? missing.push(id) : els.splice(k, 1); }
+      for (const u of a.update || []) {
+        const k = els.findIndex((e) => e.id === u.id);
+        if (k < 0) { missing.push(u.id); continue; }
+        const { line_width, text, ...rest } = u;
+        const merged = { ...els[k], ...rest };
+        if (text != null) merged.text = typeof text === "object" ? { ...(typeof els[k].text === "object" ? els[k].text : {}), ...text } : setText(els[k].text, lang, String(text));
+        let e = cleanCanvas({ els: [merged] }).els[0];
+        if (typeof line_width === "number" && line_width > 0) e = setLineWidth(e, line_width);
+        els[k] = e;
+      }
+      if ((a.add || []).length) {
+        let z = Math.max(1, ...els.map((e) => e.z || 1));
+        for (const n of cleanCanvas({ els: a.add.map((e) => ({ ...e, text: e.text != null && typeof e.text !== "object" ? { [lang]: String(e.text) } : e.text })) }).els) {
+          if (!a.add.find((x) => x.id === n.id)) n.id = rid("e_");
+          if (els.some((e) => e.id === n.id)) n.id = rid("e_");
+          n.z = ++z;
+          els.push(n);
+        }
+      }
+      if (els.length > 120) throw new Error("Máximo de 120 elementos por slide.");
+      if (!d.languages.includes(lang)) d.languages.push(lang);
+      await saveDeck(d);
+      return { n: i + 1, elements: els.length, ...(missing.length ? { not_found: missing } : {}), canvas: els.map((e) => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, w: e.w, h: e.h, ...(e.text != null ? { text: txt(e.text, lang).slice(0, 60) } : {}) })) };
+    }
+    case "set_animation": {
+      const d = await loadDeck(a.deck_id);
+      const en = a.style === "inherit" ? undefined : cleanEntry({ style: a.style, seq: a.seq, speed: a.speed });
+      if (Array.isArray(a.slides) && a.slides.length) {
+        const idx = [...new Set(a.slides.map((r) => findSlide(d, r)))];
+        for (const k of idx) en ? (d.slides[k].entry = en) : delete d.slides[k].entry;
+        await saveDeck(d); return { deck_entry: d.entry || null, slides: idx.map((k) => ({ n: k + 1, id: d.slides[k].id, entry: d.slides[k].entry || "segue o deck" })) };
+      }
+      if (a.style === "inherit") throw new Error("inherit só vale com slides.");
+      en.style === "none" ? delete d.entry : (d.entry = en);
+      await saveDeck(d); return { deck_entry: d.entry || null, own: d.slides.map((x, k) => (x.entry ? { n: k + 1, entry: x.entry } : null)).filter(Boolean) };
+    }
     case "get_deck_identity": {
       const d = await loadDeck(a.deck_id);
       return { ...deckSummary(d), identity: d.identity || null, accent: d.accent || null, template: d.template || "editorial", theme: d.theme || null, board: await boardBrief(d.identity && d.identity.board),
@@ -348,6 +425,7 @@ export async function callLiveTool(name, a = {}, origin = "") {
       if (!d.slides.length) throw new Error("Mande pelo menos um slide.");
       if (a.identity) { d.identity = cleanIdentity(a.identity, { apply: true }); applyIdentity(d); }
       if (a.brand_id) brandDeck(d, await brandOf(a.brand_id), "fill");
+      { const en = cleanEntry(a.entry); if (en && en.style !== "none") d.entry = en; }
       await saveDeck(d); return { ...deckSummary(d), slides: slideOutline(d, lang) };
     }
     case "add_slides": {
@@ -363,6 +441,7 @@ export async function callLiveTool(name, a = {}, origin = "") {
       if (a.canvas && Array.isArray(a.canvas.els)) s.canvas = cleanCanvas(a.canvas);
       for (const f of STYLE_FIELDS) if (a[f] != null) s[f] = f === "notes" ? setText(s[f], lang, a[f]) : a[f] === "" ? undefined : a[f];
       { const fx = fxOf(a, s.fx); if (fx) s.fx = fx; }
+      if (a.entry !== undefined) { const en = cleanEntry(a.entry); en ? (s.entry = en) : delete s.entry; }
       if (!d.languages.includes(lang)) d.languages.push(lang);
       await saveDeck(d); return { n: i + 1, ...slideOutline(d, lang)[i] };
     }
@@ -571,7 +650,7 @@ function adminOnly() {
 export const LIVE_INSTRUCTIONS =
   " Você é o especialista do XLIDE: designer de decks, criador de programas de culto e guia de todas as rotas. Antes da primeira tarefa, chame read_skill uma vez e siga a skill (regras de design, fluxo do programa, rotas). " +
   "Brand kits: quando a pessoa citar um ministério, evento ou série (ex. Cafofo), chame list_brands e get_brand ANTES de criar, e passe brand_id em create_deck / create_song / create_program (ou apply_brand depois) para cores, fontes e fundo dos slides saírem iguais em tudo. Novo kit: save_brand (só com dados reais). " +
-  "XLIDE: também cria e edita decks e slides (create_deck com todos os slides de uma vez; update_slide para cada slide; textos por língua pt/en/nl), " +
+  "XLIDE: também cria e edita decks e slides (create_deck com todos os slides de uma vez; update_slide para cada slide; textos por língua pt/en/nl); slides de canvas (layout art): get_slide lê os elementos com id e edit_canvas muda/acrescenta/apaga só os que precisar (linhas: line_width = espessura); animação de entrada dos itens com set_animation (deck inteiro ou slides); no celular e no tablet o canvas vira um pôster de uma tela só (as fotos encolhem para o texto caber), então mantenha os textos essenciais e curtos, " +
   "com identidade por deck: antes de montar ou melhorar slides, leia get_deck_identity (cores, tipografia, referências, tom e o board ligado) e siga-a; pedidos feitos no editor aparecem em list_ai_requests e se fecham com resolve_ai_request; para definir a identidade use set_deck_identity. " +
   "replica para outras línguas (missing_translations → traduza → add_translations), monta programas do culto (create_program com todos os itens; add_program_items, update_program_item, move_program_item, set_program_status, duplicate_program) " +
   "e, para admin, lê o relatório de uso e auditoria (get_audit_report, get_audit_feed). Escreva no idioma do usuário.";

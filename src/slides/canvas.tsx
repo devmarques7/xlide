@@ -199,11 +199,11 @@ export function canvasFonts(canvas?: SlideCanvas) {
 export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: { canvas: SlideCanvas; lang: Locale; fallback?: Locale; responsive?: boolean; padBottom?: string }) {
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
   useEffect(() => canvasFonts(canvas), [canvas]);
-  // Live on a tall or narrow screen (phone, tablet upright): re-lay the page out as a scrolling flow.
+  // Live on a tall or narrow screen (phone, tablet upright): re-lay the page out as a poster that fills the screen.
   const flow = responsive && fit.w > 0 && (fit.w / fit.h < 0.9 || fit.w < 640);
   return (
     <div ref={ref} className={flow ? "xs-art xs-art-flow" : "xs-art"}>
-      {flow && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} minHeight="100%" padBottom={padBottom} />}
+      {flow && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} padBottom={padBottom} />}
       {!flow && fit.k > 0 && (
         <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
           {[...canvas.els]

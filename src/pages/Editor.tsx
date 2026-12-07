@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Sparkles, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -27,6 +27,10 @@ import { GraphicsPanel } from "./editor/graphics-panel";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
+import { MotionPanel } from "./editor/motion-panel";
+
+// the editing stage stays still (entry animations play in the Motion tab and in Devices)
+const NO_ENTRY = { style: "none" } as const;
 import { KitFontsPanel } from "./editor/kit-fonts";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
 import { readSlideClip, SlideList, writeSlideClip } from "./editor/slide-list";
@@ -226,6 +230,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     { v: "analysis", icon: music ? Clock : BarChart3, label: music ? t("editor.tabTime") : t("editor.analysis") },
     ...(music ? [] : [{ v: "identity", icon: Fingerprint, label: t("id.tab") }]),
     { v: "devices", icon: MonitorSmartphone, label: t("dev.tab") },
+    ...(music ? [] : [{ v: "motion", icon: Sparkles, label: t("mo.tab") }]),
     { v: "assets", icon: Shapes, label: t("assets.tab") },
     ...(music ? [] : [{ v: "graphics", icon: Asterisk, label: t("gfx.tab") }]),
     { v: "json", icon: Braces, label: t("editor.json") },
@@ -451,7 +456,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 />
               ) : (
                 <div className="mx-auto shrink-0" style={{ width: `calc(min(64rem, 100%) * ${zoom / 100})` }}>
-                  <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
+                  <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate entry={NO_ENTRY} className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
                 </div>
               )}
             </>
@@ -548,6 +553,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               </TabsContent>
               <TabsContent value="assets">
                 <AssetsPanel deck={deck} lang={editLang} canvasOpen={canvasSlide} />
+              </TabsContent>
+              <TabsContent value="motion">
+                <MotionPanel deck={deck} slide={slide} lang={editLang} onDeck={update} onSlide={patchSlide} />
               </TabsContent>
               <TabsContent value="graphics">
                 <GraphicsPanel canvasOpen={canvasSlide} />

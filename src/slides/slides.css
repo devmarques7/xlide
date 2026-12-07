@@ -708,8 +708,42 @@
 }
 
 /* Responsive flow of a canvas slide (phones, tall screens, the site view) */
-.xs-art-flow { overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.xs-art-flow { overflow: hidden; }
 .xs-flow { position: relative; width: 100%; max-width: 100%; overflow: hidden; text-align: left; }
 .xs-flow * { box-sizing: border-box; }
 .xs-flow-bg { position: absolute; inset: 0; pointer-events: none; }
 .xs-flow img { max-width: 100%; }
+
+/* ───────── Entry animation (deck / slide `entry`): items come in when a slide opens ─────────
+   useEntry (SlideView.tsx) marks the items [data-it], orders them as they are read (--i),
+   gives each its side (--dir) and travel (--mv, in its own px), then sets [data-run]. */
+.xs[data-entry]:not([data-run]) .xs-cv > *,
+.xs[data-entry]:not([data-run]) .xs-flow [data-it] { opacity: 0; }
+.xs[data-entry][data-run] [data-it] {
+  animation-duration: var(--xs-dur, 0.75s);
+  animation-timing-function: cubic-bezier(0.2, 0.75, 0.2, 1);
+  animation-fill-mode: both;
+  animation-delay: calc(var(--i, 0) * var(--xs-step, 0.13s));
+}
+.xs[data-entry="fade"][data-run] [data-it] { animation-name: xs-in-fade; }
+.xs[data-entry="side"][data-run] [data-it] { animation-name: xs-in-side; }
+.xs[data-entry="top"][data-run] [data-it] { animation-name: xs-in-top; }
+.xs[data-entry="drop"][data-run] [data-it] { animation-name: xs-in-drop; animation-timing-function: ease-out; animation-duration: calc(var(--xs-dur, 0.75s) * 1.25); }
+.xs[data-entry="reveal"][data-run] [data-it] { animation-name: xs-in-reveal; animation-timing-function: cubic-bezier(0.7, 0, 0.2, 1); }
+@keyframes xs-in-fade { from { opacity: 0; } }
+@keyframes xs-in-side { from { opacity: 0; translate: calc(var(--dir, -1) * var(--mv, 40px)) 0; } }
+@keyframes xs-in-top { from { opacity: 0; translate: 0 calc(-1 * var(--mv, 40px)); } }
+@keyframes xs-in-drop {
+  0% { opacity: 0; translate: 0 calc(-1.8 * var(--mv, 40px)); }
+  55% { opacity: 1; translate: 0 calc(0.14 * var(--mv, 40px)); }
+  78% { translate: 0 calc(-0.05 * var(--mv, 40px)); }
+  100% { translate: 0 0; }
+}
+@keyframes xs-in-reveal {
+  from { opacity: 0.001; clip-path: inset(0 100% 0 0); }
+  1% { opacity: 1; }
+  to { clip-path: inset(0 0 0 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xs[data-entry][data-run] [data-it] { animation: none; }
+}

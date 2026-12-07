@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { DEFAULT_ACCENT, tx, type BrandTheme, type DeckIdentity, type Locale, type MusicTrack, type Presentation, type Template } from "@/lib/types";
+import { DEFAULT_ACCENT, tx, type BrandTheme, type DeckIdentity, type EntryAnim, type Locale, type MusicTrack, type Presentation, type Template } from "@/lib/types";
 
 /** Deck-level look shared by every slide: template, attention colour, meta line. */
 export interface Look {
@@ -14,6 +14,8 @@ export interface Look {
   lang?: Locale;
   /** Fontes da identidade do deck (valem em todos os modelos). */
   fonts?: DeckIdentity["fonts"];
+  /** Entry animation of the deck. */
+  entry?: EntryAnim;
 }
 
 const LookCtx = createContext<Look>({ template: "editorial", accent: DEFAULT_ACCENT });
@@ -29,6 +31,7 @@ export function lookOf(deck: Presentation | undefined, lang?: Locale): Look {
     music: deck?.music,
     lang: lang ?? deck?.defaultLanguage,
     fonts: deck?.identity && deck.identity.apply !== false ? deck.identity.fonts : undefined,
+    entry: deck?.entry,
   };
 }
 

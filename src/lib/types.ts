@@ -122,6 +122,15 @@ export interface SlideCanvas {
   els: CanvasEl[];
 }
 
+/** How the items of a slide come in when it opens (present, view, site). */
+export type EntryStyle = "none" | "fade" | "side" | "top" | "drop" | "reveal";
+export interface EntryAnim {
+  style: EntryStyle;
+  /** One after the other, in reading order (top → bottom, left → right). */
+  seq?: boolean;
+  speed?: "fast" | "normal" | "slow";
+}
+
 export interface Slide {
   id: string;
   /** Layout "art": free canvas edited like Canva. */
@@ -142,6 +151,8 @@ export interface Slide {
   variant?: string;
   items?: SlideItem[];
   notes?: LText;
+  /** Entry animation of this slide only (else the deck's). */
+  entry?: EntryAnim;
   /** Lyrics slides: "wash:<id>" or a video/image URL behind the words. */
   bg?: string;
   /** Lyrics slides: grotesk | serif | condensed | mono. */
@@ -236,6 +247,8 @@ export interface Presentation {
   /** Pedido aberto para a IA (MCP) sobre o deck inteiro. */
   ai?: AiRequest;
   slides: Slide[];
+  /** Entry animation of every slide (a slide can set its own). */
+  entry?: EntryAnim;
   /** Lyrics decks: the YouTube song played in Play mode. */
   music?: MusicTrack;
   createdAt: number;
