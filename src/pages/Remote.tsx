@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { useCallback, useState } from "react";
 import { useParams } from "react-router-dom";
 import { LangSwitch } from "@/components/lang-switch";
@@ -41,7 +42,9 @@ export default function Remote() {
 function RemoteControl() {
   const { id } = useParams();
   const { t } = usePrefs();
-  const { deck, loading } = useRemoteDeck(id);
+  const remote = useRemoteDeck(id);
+  const { loading } = remote;
+  const deck = shownDeck(remote.deck);
   const [state, setState] = useState<{ index: number; lang: Locale; total: number } | null>(null);
 
   const onMessage = useCallback((m: SyncMessage) => {

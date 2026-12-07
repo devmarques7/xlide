@@ -140,7 +140,7 @@ export function MotionPanel({ deck, slide, lang, onDeck, onSlide }: { deck: Pres
             </Button>
           </div>
           <DeckLook deck={deck} lang={lang}>
-            <SlideFrame slide={slide} lang={lang} fallback={deck.defaultLanguage} animate entry={cur} replay={replay} />
+            <SlideFrame slide={slide} lang={lang} fallback={deck.defaultLanguage} animate entry={cur} replay={replay} video="muted" />
           </DeckLook>
           <p className="text-xs text-muted-foreground">{t("mo.where")}</p>
         </div>

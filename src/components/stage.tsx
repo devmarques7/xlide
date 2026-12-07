@@ -3,6 +3,7 @@ import { InstallHint } from "@/components/install-hint";
 import { setBrowserTint, useImmersive } from "@/lib/app-mode";
 import type { Locale, Presentation } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { warmVideos } from "@/lib/video";
 import { DeckLook } from "@/slides/look";
 import { BackdropLayer } from "@/slides/lyrics";
 import { SlideView } from "@/slides/SlideView";
@@ -35,6 +36,18 @@ export function Stage({
     });
     return () => cancelAnimationFrame(id);
   });
+  // The videos of the next two slides start downloading now, so they play at once when shown.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const urls = deck.slides
+        .slice(index + 1, index + 3)
+        .flatMap((s) => s.canvas?.els ?? [])
+        .map((e) => e.video ?? "")
+        .filter(Boolean);
+      if (urls.length) warmVideos(urls);
+    }, 600); // after the current slide (and its own video) got the network first
+    return () => clearTimeout(t);
+  }, [deck, index]);
   // Lyrics slides share one background, so a video does not restart on every slide.
   const lyrics = slide?.layout === "lyrics";
   const progress = deck.slides.length > 1 ? index / (deck.slides.length - 1) : 1;

@@ -1,4 +1,5 @@
 import { ArrowLeft, Download, Loader2, Printer } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -35,7 +36,7 @@ export default function Print({ fill = false, site = false }: { fill?: boolean; 
   // the public site (/s/:id/pdf) has no local copy: read the deck from the server
   const remote = useRemoteDeck(site ? id : undefined);
   const local = usePresentation(id);
-  const deck = (site ? remote.deck : local) ?? shipped;
+  const deck = shownDeck((site ? remote.deck : local) ?? shipped);
   const asked = params.get("lang") as Locale | null;
   const lang = deck && asked && LOCALES.includes(asked) ? asked : deck?.defaultLanguage ?? "pt";
 

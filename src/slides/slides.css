@@ -747,3 +747,18 @@
 @media (prefers-reduced-motion: reduce) {
   .xs[data-entry][data-run] [data-it] { animation: none; }
 }
+
+/* Video inside a canvas photo frame: the first frame (img) stays under it for print / PDF. */
+.xs-video-sound {
+  position: absolute; right: 3%; bottom: 4%; z-index: 2; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.6); color: #fff; font-size: max(14px, 2.4cqmin); line-height: 1; padding: 0.5em 0.6em;
+}
+.xs-video-mark { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 8cqmin; opacity: 0.7; }
+@media print {
+  .xs-video, .xs-video-sound { display: none !important; }
+}
+
+/* phone poster, dense formation (chosen by the fit loop when the copy would get small) */
+.xs-flow[data-dense] .xs-fl-bands > * { flex: 1 1 100% !important; max-width: 100% !important; }
+.xs-flow[data-dense] .xs-fl-many { display: block !important; columns: 2; column-gap: calc(clamp(10px, 2.6cqw, 32px) * var(--tk, 1)); }
+.xs-flow[data-dense] .xs-fl-many > .xs-fl-cell { break-inside: avoid; padding-bottom: calc(clamp(10px, 2.6cqw, 32px) * var(--tk, 1)); }

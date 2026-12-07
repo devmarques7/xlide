@@ -57,6 +57,15 @@ export async function uploadMedia(path, bytes, type) {
   return mediaUrl(path);
 }
 
+/** URL assinada para o navegador enviar um arquivo grande (vídeo) direto ao Storage, sem passar pela função
+ *  da Vercel (limite de 4,5 MB no corpo). Vale por 2 horas, uma vez. Devolve onde enviar e a URL pública. */
+export async function signMediaUpload(path) {
+  const res = await fetch(`${URL_}/storage/v1/object/upload/sign/xlide-media/${path}`, { method: "POST", headers: { apikey: KEY, ...keyAuth, "Content-Type": "application/json" }, body: "{}" });
+  if (!res.ok) throw new Error(`storage sign ${res.status} ${await res.text().catch(() => "")}`.slice(0, 300));
+  const j = await res.json();
+  return { upload: `${URL_}/storage/v1${j.url}`, url: mediaUrl(path) };
+}
+
 /* Cache pequeno com validade (vídeo de links, Instagram): tabela xlide_cache, sem Redis. */
 export async function cacheGet(key) {
   if (!hasSupabase) return undefined;

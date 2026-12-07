@@ -54,7 +54,7 @@ export function DevicePreview({
           <DeckLook deck={deck} lang={lang}>
             {lyrics && <BackdropLayer bg={slide.bg} />}
             <div className={cn("absolute inset-0", lyrics && "xs-over")}>
-              <SlideView slide={slide} lang={lang} fallback={deck.defaultLanguage} live scale={scale} />
+              <SlideView slide={slide} lang={lang} fallback={deck.defaultLanguage} live scale={scale} video="muted" />
             </div>
           </DeckLook>
         </div>

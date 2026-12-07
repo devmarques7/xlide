@@ -1,4 +1,5 @@
 import { Loader2, Maximize, Minimize, Moon, Radio, Sun } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Burger, DeckMenu, deckPaper } from "@/components/deck-menu";
@@ -19,7 +20,9 @@ import { cn } from "@/lib/utils";
 export default function Viewer() {
   const { id } = useParams();
   const { t, locale, fontScale, resolvedTheme, toggleTheme } = usePrefs();
-  const { deck, loading } = useRemoteDeck(id);
+  const remote = useRemoteDeck(id);
+  const { loading } = remote;
+  const deck = shownDeck(remote.deck);
   const [follow, setFollow] = useState(true);
   const [live, setLive] = useState<{ index: number; lang: Locale } | null>(null);
   const [myLang, setMyLang] = useState<Locale | null>(null);

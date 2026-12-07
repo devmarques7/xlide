@@ -3,7 +3,7 @@ import {
 } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Copy, GripVertical, MoreVertical, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Copy, Eye, EyeOff, GripVertical, MoreVertical, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +42,8 @@ interface Props {
   onDelete: (id: string) => void;
   onCopy: (id: string) => void;
   onPaste: (id: string) => void;
+  /** Hide / show the slide (hidden = kept here, never presented). */
+  onHide: (id: string, hidden: boolean) => void;
   /** Last tile of the list (add slide). */
   footer?: ReactNode;
 }
@@ -94,6 +96,7 @@ function SortableThumb({
   onDelete,
   onCopy,
   onPaste,
+  onHide,
   onMove,
 }: Omit<Props, "slides" | "onReorder" | "footer"> & { slide: Slide; index: number; total: number; onMove: (id: string, d: -1 | 1) => void }) {
   const { t } = usePrefs();
@@ -119,6 +122,7 @@ function SortableThumb({
           {String(index + 1).padStart(2, "0")}
         </span>
         <span className="label-xs truncate text-muted-foreground">{t(`layout.${slide.layout}`)}</span>
+        {slide.hidden && <EyeOff className="size-3 shrink-0 text-muted-foreground" aria-label={t("sl.hidden")} />}
         {issues > 0 && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-foreground/50" title={`${issues}`} />}
       </div>
       <div className="relative">
@@ -134,7 +138,12 @@ function SortableThumb({
           {...attributes}
           {...listeners}
         >
-          <SlideFrame slide={slide} lang={lang} fallback={fallback} className="pointer-events-none" />
+          <SlideFrame slide={slide} lang={lang} fallback={fallback} className={cn("pointer-events-none", slide.hidden && "opacity-35 grayscale")} />
+          {slide.hidden && (
+            <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-background/90 px-1.5 py-1 label-xs text-muted-foreground">
+              <EyeOff className="size-3" /> {t("sl.hidden")}
+            </span>
+          )}
         </button>
         <div className="absolute top-1 right-1 flex gap-0.5 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100" style={menu ? { opacity: 1 } : undefined}>
           <span className="hidden size-7 cursor-grab place-items-center rounded-md bg-background/85 text-muted-foreground backdrop-blur lg:grid" title={t("editor.dragHint")}>
@@ -164,6 +173,9 @@ function SortableThumb({
                   <ClipboardPaste /> {t("editor.pasteSlide")}
                 </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={() => onHide(slide.id, !slide.hidden)}>
+                {slide.hidden ? <Eye /> : <EyeOff />} {slide.hidden ? t("sl.show") : t("sl.hide")}
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem disabled={total <= 1} onSelect={() => onDelete(slide.id)}>
                 <Trash2 /> {t("editor.delete")}

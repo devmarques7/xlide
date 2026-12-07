@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, CircleDot, Maximize, Mic, MicOff, Minimize, Minus, Pause, Play as PlayIcon, Plus, Square, Video, X } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -27,7 +28,7 @@ function slideAt(slides: Slide[], t: number) {
 
 export default function Play() {
   const { id } = useParams();
-  const deck = usePresentation(id);
+  const deck = shownDeck(usePresentation(id));
   const { t } = usePrefs();
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);

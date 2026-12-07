@@ -112,14 +112,25 @@ export interface CanvasEl {
   con?: number;
   sat?: number;
   blur?: number;
+  /** Image frame with a video: plays in the browser (src = its first frame, for PDF / print / thumbnails). */
+  video?: string;
+  /** Video with its sound (else muted). */
+  audio?: boolean;
+  /** false = plays once and stops on the last frame (default: loops). */
+  loop?: boolean;
   /** html block: markup scaled into the box; copy per language as <span lang="pt">…</span>. */
   html?: string;
+  /** Html block drawn at another scale (its design size × k = the box): the phone page shrinks a drawing whole. */
+  k?: number;
 }
 
 /** Free canvas (layout "art"): background colour + elements. */
 export interface SlideCanvas {
   bg?: string;
   els: CanvasEl[];
+  /** Own phone layout (a 1080×1920 page), edited apart: when set, phones show it instead of the
+   *  automatic poster; desktop and tablet keep the 1920×1080 page. */
+  phone?: { bg?: string; els: CanvasEl[] };
 }
 
 /** How the items of a slide come in when it opens (present, view, site). */
@@ -133,6 +144,8 @@ export interface EntryAnim {
 
 export interface Slide {
   id: string;
+  /** Hidden ("archived"): kept in the editor, never presented, printed or shown on the site. */
+  hidden?: boolean;
   /** Layout "art": free canvas edited like Canva. */
   canvas?: SlideCanvas;
   layout: Layout;

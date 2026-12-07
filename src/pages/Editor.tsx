@@ -16,10 +16,12 @@ import { LOCALE_SHORT } from "@/lib/i18n";
 import { blankSlide } from "@/lib/importer";
 import { usePrefs } from "@/lib/prefs";
 import { isBuiltin, restoreBuiltin, updatePresentation, usePresentation } from "@/lib/store";
-import { FONT_ROLES, layoutGroups, tx, type DeckIdentity, type FontRole, type Locale, type Presentation, type Slide } from "@/lib/types";
+import { FONT_ROLES, layoutGroups, tx, type DeckIdentity, type FontRole, type Locale, type Presentation, type Slide, type SlideCanvas, type CanvasEl } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
 import { SlideFrame } from "@/slides/SlideView";
+import { PHONE_H, PHONE_W } from "@/slides/canvas";
+import { snapPhone } from "@/slides/phone-snap";
 import { SlideContentForm } from "./editor/fields";
 import { CanvasEditor, rememberUpload } from "./editor/canvas-editor";
 import { AssetsPanel } from "./editor/assets-panel";
@@ -30,6 +32,20 @@ import { IdentityPanel } from "./editor/identity-panel";
 import { MotionPanel } from "./editor/motion-panel";
 
 // the editing stage stays still (entry animations play in the Motion tab and in Devices)
+/** Content edited on the desktop page (text, photo, video, drawing) reaches the same element on the
+ *  phone page; its place, size and type size there stay as they were set for the phone. */
+function syncPhone(phone: SlideCanvas["phone"], els: CanvasEl[]): SlideCanvas["phone"] {
+  if (!phone) return phone;
+  const by = new Map(els.map((e) => [e.id, e]));
+  let changed = false;
+  const next = phone.els.map((p) => {
+    const d = by.get(p.id);
+    if (!d || (d.text === p.text && d.src === p.src && d.video === p.video && d.html === p.html && d.audio === p.audio && d.loop === p.loop)) return p;
+    changed = true;
+    return { ...p, text: d.text, src: d.src, video: d.video, html: d.html, audio: d.audio, loop: d.loop };
+  });
+  return changed ? { ...phone, els: next } : phone;
+}
 const NO_ENTRY = { style: "none" } as const;
 import { KitFontsPanel } from "./editor/kit-fonts";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
@@ -191,6 +207,22 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   };
   // Stage size (zoom) and ← → between slides (canvas slides handle their own keys).
   const [zoom, setZoomRaw] = useState(100);
+  // canvas slides: edit the 1920×1080 page (desktop + tablet) or the slide's own phone page
+  const [pageMode, setPageMode] = useState<"desk" | "phone">("desk");
+  const [snapping, setSnapping] = useState(false);
+  const toPhone = async () => {
+    if (!slide?.canvas) return;
+    if (!slide.canvas.phone) {
+      setSnapping(true);
+      try {
+        const phone = await snapPhone(deck, slide.canvas, editLang, deck.defaultLanguage);
+        patchSlide({ canvas: { ...slide.canvas, phone } });
+      } finally {
+        setSnapping(false);
+      }
+    }
+    setPageMode("phone");
+  };
   const setZoom = (z: number | ((z: number) => number)) =>
     setZoomRaw((cur) => Math.round(Math.min(300, Math.max(25, typeof z === "function" ? z(cur) : z))));
   const stage = useRef<HTMLElement | null>(null);
@@ -309,7 +341,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               <Music2 /> <span className="hidden sm:inline">{t("play.start")}</span>
             </Button>
           )}
-          <Button size="sm" className="h-10" onClick={() => navigate(`/present/${deck.id}?lang=${editLang}&slide=${index}`)}>
+          <Button size="sm" className="h-10" onClick={() => navigate(`/present/${deck.id}?lang=${editLang}&slide=${Math.max(0, deck.slides.slice(0, index + 1).filter((x) => !x.hidden).length - 1)}`)}>
             <Play /> <span className="hidden sm:inline">{t("editor.present")}</span>
           </Button>
         </div>
@@ -376,6 +408,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               if (s) insertAfter({ ...structuredClone(s), id: uid("s_") });
             }}
             onDelete={(sid) => setSlides(deck.slides.filter((x) => x.id !== sid))}
+            onHide={(sid, hidden) => setSlides(deck.slides.map((x) => (x.id === sid ? { ...x, hidden: hidden || undefined } : x)))}
             onCopy={(sid) => {
               const s = deck.slides.find((x) => x.id === sid);
               if (s) (writeSlideClip(s), toast(t("editor.slideCopied")));
@@ -439,14 +472,42 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               {devices ? (
                 <DeviceStage deck={deck} slide={slide} lang={editLang} view={view} />
               ) : canvasSlide && slide.canvas ? (
+                <>
+                <div className="mx-auto flex flex-wrap items-center gap-2 text-xs">
+                  <div className="flex gap-1 bg-muted p-1" role="radiogroup">
+                    {(["desk", "phone"] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={(v === "phone") === (pageMode === "phone" && !!slide.canvas?.phone)}
+                        disabled={snapping}
+                        onClick={() => (v === "phone" ? void toPhone() : setPageMode("desk"))}
+                        className={cn("flex items-center gap-1.5 px-2.5 py-1 font-medium", (v === "phone") === (pageMode === "phone" && !!slide.canvas?.phone) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                      >
+                        {v === "phone" && snapping && <Loader2 className="size-3 animate-spin" />}
+                        {v === "desk" ? t("dock.deskLayout") : t("dock.mobileOnly")}
+                      </button>
+                    ))}
+                  </div>
+                  {pageMode === "phone" && slide.canvas.phone && <span className="text-muted-foreground">{t("dock.mobileOnlyHint")}</span>}
+                  {pageMode === "phone" && slide.canvas.phone && (
+                    <button type="button" className="underline underline-offset-2 text-muted-foreground hover:text-foreground" onClick={() => (patchSlide({ canvas: { ...slide.canvas!, phone: undefined } }), setPageMode("desk"))}>
+                      {t("dock.mobileReset")}
+                    </button>
+                  )}
+                  {!(pageMode === "phone") && slide.canvas.phone && <span className="text-muted-foreground">· {t("dock.hasPhone")}</span>}
+                </div>
+                {pageMode === "phone" && slide.canvas.phone ? (
                 <CanvasEditor
-                  key={slide.id}
+                  key={`${slide.id}-phone`}
                   deck={deck}
-                  canvas={slide.canvas}
+                  canvas={{ bg: slide.canvas.phone.bg ?? slide.canvas.bg, els: slide.canvas.phone.els }}
+                  page={{ w: PHONE_W, h: PHONE_H }}
                   lang={editLang}
                   fallback={deck.defaultLanguage}
                   zoom={zoom}
-                  onChange={(canvas) => patchSlide({ canvas })}
+                  onChange={(c) => patchSlide({ canvas: { ...slide.canvas!, phone: { bg: c.bg, els: c.els } } })}
                   onPrev={() => go(index - 1)}
                   onNext={() => go(index + 1)}
                   dock={dockSlot}
@@ -454,9 +515,27 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   area={stageEl}
                   kit={deckKit}
                 />
+                ) : (
+                <CanvasEditor
+                  key={slide.id}
+                  deck={deck}
+                  canvas={slide.canvas}
+                  lang={editLang}
+                  fallback={deck.defaultLanguage}
+                  zoom={zoom}
+                  onChange={(canvas) => patchSlide({ canvas: { ...canvas, phone: syncPhone(slide.canvas!.phone, canvas.els) } })}
+                  onPrev={() => go(index - 1)}
+                  onNext={() => go(index + 1)}
+                  dock={dockSlot}
+                  bar={barSlot}
+                  area={stageEl}
+                  kit={deckKit}
+                />
+                )}
+                </>
               ) : (
                 <div className="mx-auto shrink-0" style={{ width: `calc(min(64rem, 100%) * ${zoom / 100})` }}>
-                  <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate entry={NO_ENTRY} className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
+                  <SlideFrame slide={slide} lang={editLang} fallback={deck.defaultLanguage} animate entry={NO_ENTRY} video="muted" className="shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)]" />
                 </div>
               )}
             </>

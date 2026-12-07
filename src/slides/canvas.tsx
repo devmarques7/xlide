@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
 import { CanvasFlow } from "./flow";
 import { loadFont } from "./fonts";
@@ -6,21 +6,26 @@ import { loadFont } from "./fonts";
 /** Free canvas slides are drawn on a fixed 1920×1080 page and scaled to fit their box. */
 export const CANVAS_W = 1920;
 export const CANVAS_H = 1080;
+/** The phone page (a slide's own phone layout). */
+export const PHONE_W = 1080;
+export const PHONE_H = 1920;
+/** Phone-shaped box: what gets the poster (automatic) or the slide's own phone page. */
+export const phoneBox = (w: number, h: number) => w / h < 0.9 || w < 640;
 
 /** Scale + offset that fit the 1920×1080 page inside an element. */
-export function useCanvasFit<T extends HTMLElement>() {
+export function useCanvasFit<T extends HTMLElement>(W = CANVAS_W, H = CANVAS_H) {
   const ref = useRef<T>(null);
   const [fit, setFit] = useState({ k: 0, x: 0, y: 0, w: 0, h: 0 });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      const k = Math.min(el.clientWidth / CANVAS_W, el.clientHeight / CANVAS_H) || 0;
-      setFit({ k, x: (el.clientWidth - CANVAS_W * k) / 2, y: (el.clientHeight - CANVAS_H * k) / 2, w: el.clientWidth, h: el.clientHeight });
+      const k = Math.min(el.clientWidth / W, el.clientHeight / H) || 0;
+      setFit({ k, x: (el.clientWidth - W * k) / 2, y: (el.clientHeight - H * k) / 2, w: el.clientWidth, h: el.clientHeight });
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [W, H]);
   return [ref, fit] as const;
 }
 
@@ -156,31 +161,106 @@ export function htmlInk(el: CanvasEl): CSSProperties | undefined {
   return { color: el.color, ...(el.bg && { ["--xg-bg" as string]: el.bg }) } as CSSProperties;
 }
 
+/** Videos in slides: "play" (present, view, site — with its sound if set), "muted" (editor, previews),
+ *  "still" (thumbnails, print / PDF: only the first frame, the element's photo). */
+export type VideoMode = "play" | "muted" | "still";
+export const VideoModeCtx = createContext<VideoMode>("still");
+
+function mediaStyle(el: CanvasEl): CSSProperties {
+  return {
+    width: "100%",
+    height: "100%",
+    objectFit: el.fit ?? "cover",
+    objectPosition: el.pos ?? "50% 50%",
+    filter: imageFilter(el),
+    display: "block",
+    // zoom keeps the focus point (pos) still: same point of the photo stays at the same point of the frame
+    ...(el.crop && el.crop > 1 && el.fit !== "contain" && { transform: `scale(${el.crop})`, transformOrigin: el.pos ?? "50% 50%" }),
+  };
+}
+
+/** The video over its first frame: starts on its own when it is on screen, pauses when it is not.
+ *  With sound, a browser may refuse to start it before a tap: it then plays muted with a "sound" button. */
+function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [tap, setTap] = useState(false);
+  // the first frame (photo) stays in view until the video really plays: no black flash while it loads
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    setOn(false);
+    const sound = mode === "play" && !!el.audio;
+    v.muted = !sound;
+    setTap(false);
+    const play = () =>
+      v.play().catch(() => {
+        if (v.muted) return;
+        v.muted = true;
+        setTap(true);
+        v.play().catch(() => {});
+      });
+    const io = new IntersectionObserver(([e]) => (e.isIntersecting && e.intersectionRatio >= 0.25 ? play() : v.pause()), { threshold: [0, 0.25, 0.6] });
+    io.observe(v);
+    return () => {
+      io.disconnect();
+      v.pause();
+    };
+  }, [el.video, el.audio, mode]);
+  return (
+    <>
+      <video
+        ref={ref}
+        className="xs-video"
+        src={el.video}
+        poster={el.src || undefined}
+        loop={el.loop !== false}
+        muted
+        playsInline
+        preload="auto"
+        disablePictureInPicture
+        disableRemotePlayback
+        onPlaying={() => setOn(true)}
+        style={{ ...mediaStyle(el), position: "absolute", inset: 0, opacity: on || !el.src ? 1 : 0, transition: "opacity 180ms ease" }}
+      />
+      {tap && (
+        <button
+          type="button"
+          className="xs-video-sound"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            const v = ref.current;
+            if (v) (v.muted = false), v.play().catch(() => {}), setTap(false);
+          }}
+        >
+          🔊
+        </button>
+      )}
+    </>
+  );
+}
+
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
+  const mode = useContext(VideoModeCtx);
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
   if (el.kind === "image")
-    return el.src ? (
-      <div style={{ width: "100%", height: "100%", overflow: "hidden" }}>
-        <img
-          src={el.src}
-          alt=""
-          draggable={false}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: el.fit ?? "cover",
-            objectPosition: el.pos ?? "50% 50%",
-            filter: imageFilter(el),
-            display: "block",
-            // zoom keeps the focus point (pos) still: same point of the photo stays at the same point of the frame
-            ...(el.crop && el.crop > 1 && el.fit !== "contain" && { transform: `scale(${el.crop})`, transformOrigin: el.pos ?? "50% 50%" }),
-          }}
-        />
+    return el.src || el.video ? (
+      <div style={{ width: "100%", height: "100%", overflow: "hidden", position: "relative", background: !el.src ? "#111" : undefined }}>
+        {el.src && <img src={el.src} alt="" draggable={false} style={mediaStyle(el)} />}
+        {el.video && mode !== "still" && <CanvasVideo el={el} mode={mode} />}
+        {el.video && !el.src && mode === "still" && <span className="xs-video-mark">▶</span>}
       </div>
     ) : (
       <div className="xs-cv-empty">
         <span>＋</span>
+      </div>
+    );
+  if (el.kind === "html" && el.k && Math.abs(el.k - 1) > 0.001)
+    return (
+      <div style={{ position: "absolute", left: 0, top: 0, width: el.w / el.k, height: el.h / el.k, transform: `scale(${el.k})`, transformOrigin: "0 0" }}>
+        <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
       </div>
     );
   if (el.kind === "html") return <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />;
@@ -200,10 +280,11 @@ export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: {
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
   useEffect(() => canvasFonts(canvas), [canvas]);
   // Live on a tall or narrow screen (phone, tablet upright): re-lay the page out as a poster that fills the screen.
-  const flow = responsive && fit.w > 0 && (fit.w / fit.h < 0.9 || fit.w < 640);
+  const flow = responsive && fit.w > 0 && phoneBox(fit.w, fit.h);
   return (
     <div ref={ref} className={flow ? "xs-art xs-art-flow" : "xs-art"}>
-      {flow && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} padBottom={padBottom} />}
+      {flow && canvas.phone && <PhonePage phone={canvas.phone} lang={lang} fallback={fallback} w={fit.w} h={fit.h} />}
+      {flow && !canvas.phone && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} padBottom={padBottom} />}
       {!flow && fit.k > 0 && (
         <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
           {[...canvas.els]
@@ -215,6 +296,38 @@ export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: {
             ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** A slide's own phone page (1080×1920), fitted into a w×h box; the band around it takes its colour. */
+export function PhonePage({ phone, lang, fallback, w, h }: { phone: NonNullable<SlideCanvas["phone"]>; lang: Locale; fallback?: Locale; w: number; h: number }) {
+  useEffect(() => canvasFonts(phone as SlideCanvas), [phone]);
+  const k = Math.min(w / PHONE_W, h / PHONE_H) || 0;
+  const bg = phone.bg ?? "#111";
+  return (
+    <div style={{ position: "absolute", inset: 0, background: bg, overflow: "hidden" }}>
+      {k > 0 && (
+        <div className="xs-cv" data-l={lang} style={{ width: PHONE_W, height: PHONE_H, background: bg, ["--xg-bg" as string]: bg, transform: `translate(${(w - PHONE_W * k) / 2}px, ${(h - PHONE_H * k) / 2}px) scale(${k})` }}>
+          {[...phone.els]
+            .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
+            .map((el) => (
+              <div key={el.id} style={boxStyle(el)}>
+                <ElBody el={el} lang={lang} fallback={fallback} />
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Narrow screens outside the stage (site): the slide's phone page if it has one, else the automatic poster. */
+export function CanvasPoster({ canvas, lang, fallback, height }: { canvas: SlideCanvas; lang: Locale; fallback?: Locale; height: string }) {
+  const [ref, fit] = useCanvasFit<HTMLDivElement>(PHONE_W, PHONE_H);
+  return (
+    <div ref={ref} style={{ position: "relative", height, overflow: "hidden" }}>
+      {canvas.phone ? <PhonePage phone={canvas.phone} lang={lang} fallback={fallback} w={fit.w} h={fit.h} /> : <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} height="100%" />}
     </div>
   );
 }

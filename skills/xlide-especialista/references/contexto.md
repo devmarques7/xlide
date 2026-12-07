@@ -120,7 +120,7 @@ Estados: `rascunho` → `salvo` → `feito` · `arquivado` · `lixeira`. Transi�
 ## Ferramentas do MCP
 
 - **Decks:** `list_decks`, `get_deck`, `create_deck`, `add_slides`, `update_slide`, `move_slide`, `remove_slides`, `deck_links`
-- **Canvas e animação:** `get_slide` (slide inteiro com os elementos do canvas), `edit_canvas` (update/add/remove por id, `line_width`), `set_animation` (entrada dos itens: deck ou slides)
+- **Canvas e animação:** `get_slide` (slide inteiro com os elementos do canvas), `edit_canvas` (update/add/remove por id, `line_width`; `page: "phone"` edita o layout só do celular 1080×1920), `update_slide` com `hidden` (ocultar/arquivar slide), vídeo em elemento `image` (`video`, `audio`, `loop`), `set_animation` (entrada dos itens: deck ou slides)
 - **Identidade e pedidos:** `get_deck_identity`, `set_deck_identity`, `list_ai_requests`, `resolve_ai_request`
 - **Línguas:** `missing_translations`, `add_translations`
 - **Brand kits:** `list_brands`, `get_brand`, `save_brand`, `apply_brand`

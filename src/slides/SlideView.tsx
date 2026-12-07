@@ -10,7 +10,7 @@ import { BrandAbout, BrandCover, BrandFeature, BrandGlyphs, BrandHierarchy, Bran
 import { PitchCover, PitchFeature, PitchNumbers, PitchSplit, PitchStatement, PitchTeam, PitchToc } from "./pitch";
 import { FillImage, FillText } from "./fill";
 import { Lyrics } from "./lyrics";
-import { CanvasStage } from "./canvas";
+import { CanvasStage, VideoModeCtx, type VideoMode } from "./canvas";
 import { Rich } from "./rich";
 import { SlideImage } from "./slide-image";
 import "./slides.css";
@@ -32,6 +32,8 @@ interface Props {
   entry?: EntryAnim;
   /** Change it to play the entry animation again. */
   replay?: number;
+  /** Videos: "play" (default when live / animate), "muted" (editor previews), "still" (first frame). */
+  video?: VideoMode;
 }
 
 const REDUCED = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -84,7 +86,7 @@ export function useEntry(ref: React.RefObject<HTMLElement | null>, entry: EntryA
   }, deps);
 }
 
-export function SlideView({ slide, lang, fallback, live, scale = 1, animate, className, entry: entryProp, replay }: Props) {
+export function SlideView({ slide, lang, fallback, live, scale = 1, animate, className, entry: entryProp, replay, video }: Props) {
   const look = useLook();
   const root = useRef<HTMLDivElement>(null);
   const entry = entryProp ?? slide.entry ?? look.entry;
@@ -141,7 +143,9 @@ export function SlideView({ slide, lang, fallback, live, scale = 1, animate, cla
       }
       lang={lang}
     >
-      <Layout s={slide} T={T} lang={lang} live={live} />
+      <VideoModeCtx.Provider value={video ?? (live || animate ? "play" : "still")}>
+        <Layout s={slide} T={T} lang={lang} live={live} />
+      </VideoModeCtx.Provider>
     </div>
   );
 }

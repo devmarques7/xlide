@@ -143,7 +143,7 @@ function Text({ el, lang, fallback, frame }: { el: CanvasEl; lang: Locale; fallb
     width: "100%",
     maxWidth: "100%",
   };
-  return <div data-it="" style={st}>{richText(text, el.stroke)}</div>;
+  return <div data-it="" data-eid={el.id} style={st}>{richText(text, el.stroke)}</div>;
 }
 
 /** Drawn html block (logo, mockup): its own px layout, scaled to the width it gets. */
@@ -159,7 +159,7 @@ function HtmlFit({ el, lang, frame }: { el: CanvasEl; lang: Locale; frame: Frame
   }, [el.w]);
   // the size comes from CSS alone (aspect ratio), so the fit loop can measure it at once
   return (
-    <div ref={box} data-it="" style={{ width: `min(100%, ${el.w}px, calc(${photoH(el)} * ${(el.w / el.h).toFixed(4)}))`, aspectRatio: `${el.w} / ${el.h}`, position: "relative", overflow: "hidden", opacity: el.opacity, ...place(el, frame) }}>
+    <div ref={box} data-it="" data-eid={el.id} style={{ width: `min(100%, ${el.w}px, calc(${photoH(el)} * ${(el.w / el.h).toFixed(4)}))`, aspectRatio: `${el.w} / ${el.h}`, position: "relative", overflow: "hidden", opacity: el.opacity, ...place(el, frame) }}>
       {k > 0 && (
         <div className="xs-cv-html-fit" data-l={lang} style={{ position: "absolute", left: 0, top: 0, width: el.w, height: el.h, transform: `scale(${k})`, transformOrigin: "0 0", background: el.bg }}>
           <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
@@ -181,13 +181,13 @@ function Item({ n, lang, fallback, frame }: { n: Node; lang: Locale; fallback?: 
   if (!kids.length) {
     if (el.kind === "box") {
       // thin rules stay rules; fields keep their shape but never take the whole screen
-      if (el.h <= 8) return <div data-it="" style={{ height: Math.max(1, Math.round(el.h / 2)), background: el.bg, opacity: el.opacity, width: "100%" }} />;
+      if (el.h <= 8) return <div data-it="" data-eid={el.id} style={{ height: Math.max(1, Math.round(el.h / 2)), background: el.bg, opacity: el.opacity, width: "100%" }} />;
       if (el.w <= 8) return null;
-      return <div data-it="" style={{ aspectRatio: ratio, maxHeight: `min(30cqh, ${photoH(el)})`, width: "100%", background: el.bg, opacity: el.opacity, borderRadius: el.radius }} />;
+      return <div data-it="" data-eid={el.id} style={{ aspectRatio: ratio, maxHeight: `min(30cqh, ${photoH(el)})`, width: "100%", background: el.bg, opacity: el.opacity, borderRadius: el.radius }} />;
     }
     // a loose photo: smaller than the design when the copy needs room, on its own side of the screen
     return (
-      <div data-it="" style={{ position: "relative", aspectRatio: ratio, height: `min(${photoH(el)}, calc(100cqw * ${(el.h / el.w).toFixed(4)}))`, maxWidth: "100%", overflow: "hidden", borderRadius: el.radius, opacity: el.opacity, background: el.bg, ...place(el, frame) }}>
+      <div data-it="" data-eid={el.id} style={{ position: "relative", aspectRatio: ratio, height: `min(${photoH(el)}, calc(100cqw * ${(el.h / el.w).toFixed(4)}))`, maxWidth: "100%", overflow: "hidden", borderRadius: el.radius, opacity: el.opacity, background: el.bg, ...place(el, frame) }}>
         <ElBody el={el} lang={lang} fallback={fallback} />
         {tints}
       </div>
@@ -198,7 +198,7 @@ function Item({ n, lang, fallback, frame }: { n: Node; lang: Locale; fallback?: 
   const justify = mid < 0.36 ? "flex-start" : mid > 0.64 ? "flex-end" : "center";
   return (
     <div
-      data-it=""
+      data-it="" data-eid={el.id}
       style={{
         position: "relative",
         width: "100%",
@@ -226,16 +226,57 @@ function Item({ n, lang, fallback, frame }: { n: Node; lang: Locale; fallback?: 
 }
 
 const GAP = "calc(clamp(10px, 2.6cqw, 32px) * var(--tk, 1))";
+/** Narrowest a column may get before it wraps: small design columns (a number, a page ref) stay small,
+ *  so a row like "01 · Title · 03" stays one row on a phone instead of three lines. */
+function leaves(b: Block): Node[] {
+  return b.kind === "leaf" ? [b.n, ...b.n.kids.flatMap((k) => leaves({ kind: "leaf", n: k }))] : b.kind === "stack" ? b.items.flatMap(leaves) : b.items.flatMap((c) => leaves(c.b));
+}
+/** A column of a few short labels (numbers, page refs, one-word titles): it may stay narrow. */
+function short(b: Block) {
+  const ls = leaves(b);
+  return ls.length <= 4 && ls.every((n) => n.el.kind === "box" || (n.el.kind === "text" && Object.values(typeof n.el.text === "string" ? { x: n.el.text } : (n.el.text ?? {})).every((t) => String(t).trim().split(/\s+/).length <= 3)));
+}
+const minCol = (f: Frame, b: Block) => (short(b) ? `${Math.max(2.5, Math.min(9, (f.w / 1920) * 24)).toFixed(2)}rem` : "9rem");
+/** A divider line (thin box) starts a new entry of a list. */
+const isRule = (b: Block) => b.kind === "leaf" && b.n.el.kind === "box" && !b.n.kids.length && Math.min(b.n.el.w, b.n.el.h) <= 8;
+function entries(items: Block[]): Block[][] {
+  const out: Block[][] = [];
+  const ruled = items.some(isRule);
+  for (const b of items) {
+    if (!out.length || !ruled || isRule(b)) out.push([b]);
+    else out[out.length - 1].push(b);
+  }
+  return out;
+}
 const loosePhoto = (b: Block) => b.kind === "leaf" && b.n.el.kind === "image" && !b.n.kids.length;
 function Tree({ b, lang, fallback, frame, top }: { b: Block; lang: Locale; fallback?: Locale; frame: Frame; top?: boolean }): ReactNode {
   if (b.kind === "leaf") return <Item n={b.n} lang={lang} fallback={fallback} frame={frame} />;
+  // photos stacked one under the other (a contact strip): a grid of three per row, not a tall thin column
+  if (b.kind === "stack" && b.items.length >= 3 && b.items.every(loosePhoto))
+    return (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: GAP }}>
+        {b.items.map((x, i) => (
+          <div key={i} style={{ flex: `1 1 calc(33% - ${GAP})`, minWidth: 0, containerType: "inline-size" }}>
+            <Tree b={x} lang={lang} fallback={fallback} frame={frame} />
+          </div>
+        ))}
+      </div>
+    );
   if (b.kind === "stack")
     return (
       // the outer stack spans the whole screen: rows spread from the top edge to the bottom edge
-      <div style={{ display: "flex", flexDirection: "column", gap: GAP, minWidth: 0, ...(top && { minHeight: "100%", justifyContent: "space-between" }) }}>
-        {b.items.map((x, i) => (
-          <Tree key={i} b={x} lang={lang} fallback={fallback} frame={frame} />
-        ))}
+      // a long list (5+ rows, not the page itself) may split into two columns when space is short (dense mode);
+      // an entry (from one divider line to the next: number, title, caption) never splits between columns
+      <div className={!top && b.items.length >= 5 ? "xs-fl-many" : undefined} style={{ display: "flex", flexDirection: "column", gap: GAP, minWidth: 0, ...(top && { minHeight: "100%", justifyContent: "space-between" }) }}>
+        {!top && b.items.length >= 5
+          ? entries(b.items).map((g, i) => (
+              <div key={i} className="xs-fl-cell" style={{ containerType: "inline-size", display: "flex", flexDirection: "column", gap: GAP }}>
+                {g.map((x, k) => (
+                  <Tree key={k} b={x} lang={lang} fallback={fallback} frame={frame} />
+                ))}
+              </div>
+            ))
+          : b.items.map((x, i) => <Tree key={i} b={x} lang={lang} fallback={fallback} frame={frame} />)}
       </div>
     );
   // a row of photos only (a grid, a contact sheet) stays a row: they shrink together instead of stacking
@@ -243,11 +284,12 @@ function Tree({ b, lang, fallback, frame, top }: { b: Block; lang: Locale; fallb
   // four or more in a row would be stamps on a phone: two per row, bigger
   const pairs = strip && b.items.length >= 4;
   return (
-    <div style={{ display: "flex", flexWrap: strip && !pairs ? "nowrap" : "wrap", gap: GAP, alignItems: "flex-start", ...(top && { minHeight: "100%" }) }}>
+    // dense mode: the page's side-by-side columns become full-width bands (top band, then the next…)
+    <div className={top && !strip ? "xs-fl-bands" : undefined} style={{ display: "flex", flexWrap: strip && !pairs ? "nowrap" : "wrap", gap: GAP, alignItems: "flex-start", ...(top && { minHeight: "100%" }) }}>
       {b.items.map((c, i) => (
         // each column is its own container: text sizes follow the column, not the page
         // three or more text columns: one that wraps alone keeps half the width (same type size as its neighbours)
-        <div key={i} style={{ flex: strip ? (pairs ? `1 1 calc(50% - ${GAP})` : `${Math.round(c.frame.w)} 1 0`) : `${Math.round(c.frame.w)} 1 9rem`, minWidth: strip ? 0 : "min(100%, 9rem)", maxWidth: !strip && b.items.length >= 3 ? `max(min(100%, 9rem), calc(50% - ${GAP} / 2))` : "100%", containerType: "inline-size" }}>
+        <div key={i} style={{ flex: strip ? (pairs ? `1 1 calc(50% - ${GAP})` : `${Math.round(c.frame.w)} 1 0`) : `${Math.round(c.frame.w)} 1 ${minCol(c.frame, c.b)}`, minWidth: strip ? 0 : `min(100%, ${minCol(c.frame, c.b)})`, maxWidth: !strip && b.items.length >= 3 && c.frame.w < frame.w * 0.5 ? `max(min(100%, 9rem), calc(50% - ${GAP} / 2))` : "100%", containerType: "inline-size" }}>
           <Tree b={c.b} lang={lang} fallback={fallback} frame={c.frame} />
         </div>
       ))}
@@ -267,6 +309,17 @@ function useFitScreen(root: React.RefObject<HTMLDivElement | null>, deps: unknow
     if (!n) return;
     const run = () => {
       if (!n.clientHeight) return;
+      // two formations: as designed, and dense (bands + split lists); keep the one with the larger copy
+      n.removeAttribute("data-dense");
+      const a = fit();
+      if (a.tk >= 0.97 || !n.querySelector(".xs-fl-many, .xs-fl-bands")) return;
+      n.setAttribute("data-dense", "");
+      const b = fit();
+      if (b.tk > a.tk * 1.05 || (b.tk >= a.tk && b.ik > a.ik)) return;
+      n.removeAttribute("data-dense");
+      fit();
+    };
+    const fit = () => {
       const set = (ik: number, tk: number) => (n.style.setProperty("--ik", ik.toFixed(3)), n.style.setProperty("--tk", tk.toFixed(3)));
       const over = () => n.scrollHeight > n.clientHeight + 1;
       let ik = 1;
@@ -286,10 +339,11 @@ function useFitScreen(root: React.RefObject<HTMLDivElement | null>, deps: unknow
           tk *= 1.06;
         }
         set(ik, tk);
-        return;
+        return { ik, tk };
       }
       for (let i = 0; i < 16 && over() && ik > 0.2; i++) set((ik *= 0.86), tk);
       for (let i = 0; i < 30 && over() && tk > 0.35; i++) set(ik, (tk *= 0.94));
+      return { ik, tk };
     };
     run();
     let raf = 0;

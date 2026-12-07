@@ -1,4 +1,5 @@
 import { ArrowDownToLine, Loader2 } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { DeckMenu, deckPaper } from "@/components/deck-menu";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useParams } from "react-router-dom";
@@ -7,7 +8,7 @@ import { usePrefs } from "@/lib/prefs";
 import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
 import { useRemoteDeck } from "@/lib/use-remote-deck";
 import { DeckLook } from "@/slides/look";
-import { CanvasFlow } from "@/slides/flow";
+import { CanvasPoster, VideoModeCtx } from "@/slides/canvas";
 import { SlideView } from "@/slides/SlideView";
 
 /* Public site of a deck (/s/:id): the same slides as a page you scroll, in the browser,
@@ -67,7 +68,9 @@ function Section({ deck, slide, i, lang, narrow }: { deck: Presentation; slide: 
       </div>
       <div style={{ padding: narrow ? 0 : `clamp(16px, 3vw, 40px) ${pad}` }}>
         {flow ? (
-          <CanvasFlow canvas={slide.canvas!} lang={lang} fallback={fb} height="max(420px, calc(100svh - 120px))" />
+          <VideoModeCtx.Provider value="play">
+            <CanvasPoster canvas={slide.canvas!} lang={lang} fallback={fb} height="max(420px, calc(100svh - 120px))" />
+          </VideoModeCtx.Provider>
         ) : (
           <div
             className="relative mx-auto overflow-hidden"
@@ -90,7 +93,9 @@ function Section({ deck, slide, i, lang, narrow }: { deck: Presentation; slide: 
 export default function Site() {
   const { id } = useParams();
   const { t, locale } = usePrefs();
-  const { deck, loading } = useRemoteDeck(id);
+  const remote = useRemoteDeck(id);
+  const { loading } = remote;
+  const deck = shownDeck(remote.deck);
   const narrow = useNarrow();
   const [menu, setMenu] = useState(false);
   const [myLang, setMyLang] = useState<Locale | null>(null);

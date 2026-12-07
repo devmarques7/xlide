@@ -1,16 +1,17 @@
 import {
-  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
+  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
 import { Fragment, type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { uploadImage } from "@/lib/images";
+import { importVideoFile, importVideoLink, MAX_VIDEO, VIDEO_TYPES } from "@/lib/video";
 import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
 import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { boxStyle, CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit } from "@/slides/canvas";
+import { boxStyle, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
 import { loadFont } from "@/slides/fonts";
 import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
 
@@ -140,7 +141,7 @@ const withLineW = (e: CanvasEl, v: number): Partial<CanvasEl> => {
 const setText = (v: LText | undefined, lang: Locale, text: string): LText => (v == null || typeof v === "string" ? { pt: v ?? "", en: v ?? "", nl: v ?? "", [lang]: text } : { ...v, [lang]: text });
 
 export function CanvasEditor({
-  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom, dock, bar, area, kit: deckKit,
+  deck, canvas, lang, fallback, onChange, onPrev, onNext, zoom, dock, bar, area, kit: deckKit, page,
 }: {
   deck: Presentation;
   canvas: SlideCanvas;
@@ -157,9 +158,13 @@ export function CanvasEditor({
   /** The scrolling area around the slide: dragging on it also draws a selection box. */
   area?: HTMLElement | null;
   kit?: DeckKit;
+  /** Page size: 1920×1080 (default) or the phone page (1080×1920). */
+  page?: { w: number; h: number };
 }) {
   const { t } = usePrefs();
-  const [ref, fit] = useCanvasFit<HTMLDivElement>();
+  const CANVAS_W = page?.w ?? CANVAS_W0;
+  const CANVAS_H = page?.h ?? CANVAS_H0;
+  const [ref, fit] = useCanvasFit<HTMLDivElement>(CANVAS_W, CANVAS_H);
   const [selIds, setSelIds] = useState<string[]>([]);
   // selection box (screen px) while dragging on an empty spot, or with ⌘/Shift over items
   const [band, setBand] = useState<{ l: number; t: number; w: number; h: number } | null>(null);
@@ -178,6 +183,7 @@ export function CanvasEditor({
   const past = useRef<SlideCanvas[]>([]);
   const future = useRef<SlideCanvas[]>([]);
   const fileIn = useRef<HTMLInputElement>(null);
+  const videoIn = useRef<HTMLInputElement>(null);
   const fileTarget = useRef<string | null>(null);
   const editable = useRef<HTMLDivElement | null>(null);
   const [hasClip, setHasClip] = useState(() => readClip().length > 0);
@@ -394,7 +400,7 @@ export function CanvasEditor({
     commit({ ...cur, els: cur.els.map((x) => (x.id === order[i].id ? { ...x, z: a } : x.id === order[j].id ? { ...x, z: b } : x)) });
   };
   const layerName = (e: CanvasEl) =>
-    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? t("cv.image") : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? (e.video ? t("cv.video") : t("cv.image")) : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
   /** Leaves text editing and saves what was typed first (removing the editor alone would lose it: no blur fires). */
   const stopEditing = () => {
     const n = editable.current;
@@ -653,18 +659,42 @@ export function CanvasEditor({
       else rememberUpload(deck.id, r.url);
       const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
       if (tgt) patchEl(tgt.id, { src: r.url });
-      else add({ kind: "image", x: Math.round((at?.x ?? 960) - 300), y: Math.round((at?.y ?? 540) - 200), w: 600, h: 400, src: r.url, fit: "cover" });
+      else add({ kind: "image", x: Math.round((at?.x ?? CANVAS_W / 2) - 300), y: Math.round((at?.y ?? CANVAS_H / 2) - 200), w: 600, h: 400, src: r.url, fit: "cover" });
     } catch {
       toast.error(t("cv.uploadFailed"));
     }
   };
+  /* videos: the file goes to Storage, its first frame becomes the photo (PDF / print / thumbnails) */
+  const putVideo = async (src: File | string, target: string | null, at?: { x: number; y: number }) => {
+    if (typeof src !== "string") {
+      if (!VIDEO_TYPES.includes(src.type)) return void toast.error(t("cv.videoType"));
+      if (src.size > MAX_VIDEO) return void toast.error(t("cv.videoTooBig"));
+    }
+    const tid = toast.loading(t("cv.videoUploading", { p: 0 }));
+    try {
+      const v = typeof src === "string" ? await importVideoLink(src) : await importVideoFile(src, (p) => toast.loading(t("cv.videoUploading", { p: Math.round(p * 100) }), { id: tid }));
+      toast.success(v.slow ? t("cv.videoSlowStart") : t("cv.videoDone"), { id: tid, duration: v.slow ? 12000 : 3000 });
+      if (!v.src) toast(t("cv.videoNoFrame"), { duration: 8000 });
+      const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
+      const patch = { video: v.video, src: v.src || undefined };
+      if (tgt) return patchEl(tgt.id, patch);
+      // a new frame with the video's own proportions, centred where it was dropped
+      const w = Math.round(Math.min(CANVAS_W * 0.9, v.w >= v.h ? CANVAS_W / 2 : Math.round((CANVAS_H / 2 * v.w) / v.h)));
+      const h = Math.round((w * v.h) / v.w);
+      add({ kind: "image", x: Math.round(Math.min(CANVAS_W - w, Math.max(0, (at?.x ?? CANVAS_W / 2) - w / 2))), y: Math.round(Math.min(CANVAS_H - h, Math.max(0, (at?.y ?? CANVAS_H / 2) - h / 2))), w, h, fit: "cover", ...patch });
+    } catch (err) {
+      const m = String((err as Error)?.message ?? "");
+      toast.error(m === "video_too_big" ? t("cv.videoTooBig") : m === "video_type" ? t("cv.videoType") : t("cv.videoFailed"), { id: tid });
+    }
+  };
   const onDrop = (e: React.DragEvent) => {
-    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/") || x.type.startsWith("video/"));
     if (!f) return;
     e.preventDefault();
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const p = { x: (e.clientX - box.left - fit.x) / fit.k, y: (e.clientY - box.top - fit.y) / fit.k };
     const hit = [...cur.els].sort((a, b) => (b.z ?? 1) - (a.z ?? 1)).find((x) => x.kind === "image" && p.x >= x.x && p.x <= x.x + x.w && p.y >= x.y && p.y <= x.y + x.h);
+    if (f.type.startsWith("video/")) return void putVideo(f, hit?.id ?? null, p);
     putImage(f, hit?.id ?? null, p);
   };
 
@@ -685,20 +715,24 @@ export function CanvasEditor({
 
   const k = fit.k || 0;
   return (
+    <VideoModeCtx.Provider value="muted">
     <div className="flex w-full flex-col gap-2">
       {(() => {
         const tb = (
           <div className="flex flex-wrap items-center gap-1 border border-border bg-background p-1.5 text-sm">
-            <Button variant="ghost" size="sm" onClick={() => add({ kind: "text", x: 160, y: 440, w: 1000, h: 160, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size: 96, weight: 600, color: "#111111", font: fonts[0] })}>
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "text", x: Math.round(CANVAS_W * 0.083), y: Math.round(CANVAS_H * 0.407), w: Math.min(1000, Math.round(CANVAS_W * 0.83)), h: 160, text: { pt: "Texto", en: "Text", nl: "Tekst" }, size: 96, weight: 600, color: "#111111", font: fonts[0] })}>
               <Type /> {t("cv.text")}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), fileIn.current?.click())}>
               <ImagePlus /> {t("cv.image")}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 760, y: 340, w: 400, h: 400, bg: colors[0] })}>
+            <Button variant="ghost" size="sm" onClick={() => ((fileTarget.current = null), videoIn.current?.click())} title={t("cv.videoHint")}>
+              <Film /> {t("cv.video")}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: CANVAS_W / 2 - 200, y: CANVAS_H / 2 - 200, w: 400, h: 400, bg: colors[0] })}>
               <Square /> {t("cv.box")}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: 360, y: 539, w: 1200, h: 2, bg: luma(cur.bg ?? "#111111") > 0.55 ? "#111111" : "#FFFFFF" })}>
+            <Button variant="ghost" size="sm" onClick={() => add({ kind: "box", x: Math.round(CANVAS_W * 0.1875), y: CANVAS_H / 2 - 1, w: Math.round(CANVAS_W * 0.625), h: 2, bg: luma(cur.bg ?? "#111111") > 0.55 ? "#111111" : "#FFFFFF" })}>
               <Minus /> {t("cv.line")}
             </Button>
             <span className="mx-1 h-6 w-px bg-border" />
@@ -769,7 +803,7 @@ export function CanvasEditor({
         <div
           ref={ref}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
-          style={{ aspectRatio: "16 / 9" }}
+          style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, ...(CANVAS_H > CANVAS_W && { maxWidth: "min(100%, 38vh)", marginInline: "auto" }) }}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             if (cropping) doneCrop();
@@ -789,7 +823,7 @@ export function CanvasEditor({
           onDrop={onDrop}
         >
           {k > 0 && (
-            <div className="xs-cv" data-l={lang} style={{ background: cur.bg ?? "#111", ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
+            <div className="xs-cv" data-l={lang} style={{ width: CANVAS_W, height: CANVAS_H, background: cur.bg ?? "#111", ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
               {[...cur.els]
                 .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
                 .map((e) => {
@@ -1030,13 +1064,32 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
+                {el?.kind === "image" && el.video && (
+                  <DockRow
+                    id="video"
+                    label={t("cv.video")}
+                    aside={
+                      <>
+                        <DockAction onClick={() => ((fileTarget.current = el.id), videoIn.current?.click())}>{t("cv.videoReplace")}</DockAction>
+                        <DockAction onClick={() => patchEl(el.id, { video: undefined, audio: undefined, loop: undefined })}>{t("cv.videoRemove")}</DockAction>
+                      </>
+                    }
+                    more={<span className="text-xs text-muted-foreground">{t("cv.videoHint")}</span>}
+                  >
+                    <DockPick value={el.audio ? "on" : "off"} onPick={(v) => patchEl(el.id, { audio: v === "on" || undefined })} options={[{ v: "off", label: t("cv.videoMute") }, { v: "on", label: t("cv.videoSound") }]} />
+                    <DockSep />
+                    <DockPick value={el.loop === false ? "once" : "loop"} onPick={(v) => patchEl(el.id, { loop: v === "once" ? false : undefined })} options={[{ v: "loop", label: t("cv.videoLoop") }, { v: "once", label: t("cv.videoOnce") }]} />
+                  </DockRow>
+                )}
+
                 {el?.kind === "image" && (
                   <DockRow
                     id="image"
                     label={t("cv.image")}
                     aside={
                       <>
-                        <DockAction onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>{t("cv.replace")}</DockAction>
+                        <DockAction onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>{el.video ? t("cv.replaceFrame") : t("cv.replace")}</DockAction>
+                        {!el.video && <DockAction onClick={() => ((fileTarget.current = el.id), videoIn.current?.click())}>{t("cv.videoAddToImage")}</DockAction>}
                         <DockAction onClick={() => (cropping === el.id ? doneCrop() : startCrop(el.id))} disabled={!el.src}>{cropping === el.id ? t("cv.cropDone") : t("cv.crop")}</DockAction>
                       </>
                     }
@@ -1250,6 +1303,17 @@ export function CanvasEditor({
       })()}
 
       <input
+        ref={videoIn}
+        type="file"
+        accept="video/mp4,video/webm,video/quicktime"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) putVideo(f, fileTarget.current);
+          e.target.value = "";
+        }}
+      />
+      <input
         ref={fileIn}
         type="file"
         accept="image/*"
@@ -1261,5 +1325,6 @@ export function CanvasEditor({
         }}
       />
     </div>
+    </VideoModeCtx.Provider>
   );
 }

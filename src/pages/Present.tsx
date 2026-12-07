@@ -1,6 +1,7 @@
 import {
   ChevronLeft, ChevronRight, Maximize, Minimize, Moon, NotebookText, QrCode, Smartphone, Sun, X,
 } from "lucide-react";
+import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { LangSwitch } from "@/components/lang-switch";
@@ -20,7 +21,7 @@ import { ACCESS_CODE, cn } from "@/lib/utils";
 
 export default function Present() {
   const { id } = useParams();
-  const deck = usePresentation(id);
+  const deck = shownDeck(usePresentation(id));
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
