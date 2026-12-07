@@ -1026,7 +1026,7 @@ async function callTool(name, args, store, origin, ctx = {}) {
       return {
         board_id: b.id,
         blocks: g.map((i) => {
-          const num = String(i.title ?? "").match(/^\s*(\d+)/)?.[1];
+          const num = String(i.title ?? "").match(/^\s*(\d+)\s*[.·\-_)]/)?.[1];
           const key = blockKey(i.title) || i.id;
           return { id: i.id, title: i.title ?? "", folder: num ? `${num.padStart(2, "0")}-${key}` : key, group: i.group, slots: i.count ?? 4, images: (i.images ?? []).length };
         }),
