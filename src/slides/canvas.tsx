@@ -201,13 +201,40 @@ function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
         setTap(true);
         v.play().catch(() => {});
       });
+    // the cut: starts at clipIn, and at clipOut goes back to clipIn (loop) or stops there (once)
+    const a = el.clipIn ?? 0;
+    const b = el.clipOut;
+    const toStart = () => {
+      if (a > 0 && Math.abs(v.currentTime - a) > 0.05) v.currentTime = a;
+    };
+    const tick = () => {
+      if (b == null || v.currentTime < b) return;
+      if (el.loop === false) v.pause();
+      else (v.currentTime = a), v.play().catch(() => {});
+    };
+    const ended = () => el.loop !== false && ((v.currentTime = a), v.play().catch(() => {}));
+    // per frame where the browser allows it (timeupdate alone comes ~4× a second: the cut would overshoot)
+    type RVFC = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (id: number) => void };
+    const rv = v as RVFC;
+    let fid = 0;
+    const frame = () => (tick(), (fid = rv.requestVideoFrameCallback!(frame)));
+    if (b != null && rv.requestVideoFrameCallback) fid = rv.requestVideoFrameCallback(frame);
+    if (v.readyState >= 1) toStart();
+    v.addEventListener("loadedmetadata", toStart);
+    v.addEventListener("timeupdate", tick);
+    v.addEventListener("ended", ended);
     const io = new IntersectionObserver(([e]) => (e.isIntersecting && e.intersectionRatio >= 0.25 ? play() : v.pause()), { threshold: [0, 0.25, 0.6] });
     io.observe(v);
     return () => {
       io.disconnect();
       v.pause();
+      v.removeEventListener("loadedmetadata", toStart);
+      v.removeEventListener("timeupdate", tick);
+      v.removeEventListener("ended", ended);
+      if (fid) rv.cancelVideoFrameCallback?.(fid);
     };
-  }, [el.video, el.audio, mode]);
+  }, [el.video, el.audio, el.clipIn, el.clipOut, el.loop, mode]);
+  const cut = el.clipIn != null || el.clipOut != null;
   return (
     <>
       <video
@@ -215,7 +242,7 @@ function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
         className="xs-video"
         src={el.video}
         poster={el.src || undefined}
-        loop={el.loop !== false}
+        loop={el.loop !== false && !cut}
         muted
         playsInline
         preload="auto"

@@ -42,7 +42,7 @@ function syncPhone(phone: SlideCanvas["phone"], els: CanvasEl[]): SlideCanvas["p
     const d = by.get(p.id);
     if (!d || (d.text === p.text && d.src === p.src && d.video === p.video && d.html === p.html && d.audio === p.audio && d.loop === p.loop)) return p;
     changed = true;
-    return { ...p, text: d.text, src: d.src, video: d.video, html: d.html, audio: d.audio, loop: d.loop };
+    return { ...p, text: d.text, src: d.src, video: d.video, html: d.html, audio: d.audio, loop: d.loop, clipIn: d.clipIn, clipOut: d.clipOut, coverAt: d.coverAt };
   });
   return changed ? { ...phone, els: next } : phone;
 }

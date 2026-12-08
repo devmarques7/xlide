@@ -121,6 +121,11 @@ export interface CanvasEl {
   audio?: boolean;
   /** false = plays once and stops on the last frame (default: loops). */
   loop?: boolean;
+  /** Video cut, in seconds of the file: plays (and loops) only from clipIn to clipOut. */
+  clipIn?: number;
+  clipOut?: number;
+  /** Second of the file that became the cover (src): PDF, print and thumbnails show that frame. */
+  coverAt?: number;
   /** html block: markup scaled into the box; copy per language as <span lang="pt">…</span>. */
   html?: string;
   /** Html block drawn at another scale (its design size × k = the box): the phone page shrinks a drawing whole. */

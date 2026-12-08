@@ -13,6 +13,7 @@ import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type L
 import { cn, uid } from "@/lib/utils";
 import { boxStyle, embedCover, embedOf, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
 import { detachFonts, loadFont } from "@/slides/fonts";
+import { VideoTrim } from "./video-trim";
 import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
 
 const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]] as const;
@@ -80,6 +81,25 @@ export function rememberUpload(deckId: string, url: string) {
     const k = "xlide.uploads." + deckId;
     const list: string[] = JSON.parse(localStorage.getItem(k) || "[]");
     localStorage.setItem(k, JSON.stringify([url, ...list.filter((u) => u !== url)].slice(0, 200)));
+    window.dispatchEvent(new Event("xlide:uploads"));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** A video imported into a deck: the file and its cover, with its proportions. */
+export interface ImportedVideo {
+  video: string;
+  src?: string;
+  w: number;
+  h: number;
+}
+/** Videos remembered per deck (file uploads and links), so they show up in Assets → Videos. */
+export function rememberVideo(deckId: string, v: ImportedVideo) {
+  try {
+    const k = "xlide.uploads.videos." + deckId;
+    const list: ImportedVideo[] = JSON.parse(localStorage.getItem(k) || "[]");
+    localStorage.setItem(k, JSON.stringify([v, ...list.filter((x) => x.video !== v.video)].slice(0, 100)));
     window.dispatchEvent(new Event("xlide:uploads"));
   } catch {
     /* ignore */
@@ -680,8 +700,9 @@ export function CanvasEditor({
       const v = typeof src === "string" ? await importVideoLink(src) : await importVideoFile(src, (p) => toast.loading(t("cv.videoUploading", { p: Math.round(p * 100) }), { id: tid }));
       toast.success(v.slow ? t("cv.videoSlowStart") : t("cv.videoDone"), { id: tid, duration: v.slow ? 12000 : 3000 });
       if (!v.src) toast(t("cv.videoNoFrame"), { duration: 8000 });
+      rememberVideo(deck.id, { video: v.video, src: v.src || undefined, w: v.w, h: v.h });
       const tgt = target ? cur.els.find((x) => x.id === target && x.kind === "image") : null;
-      const patch = { video: v.video, src: v.src || undefined };
+      const patch = { video: v.video, src: v.src || undefined, clipIn: undefined, clipOut: undefined, coverAt: undefined };
       if (tgt) return patchEl(tgt.id, patch);
       // a new frame with the video's own proportions, centred where it was dropped
       const w = Math.round(Math.min(CANVAS_W * 0.9, v.w >= v.h ? CANVAS_W / 2 : Math.round((CANVAS_H / 2 * v.w) / v.h)));
@@ -1157,7 +1178,7 @@ export function CanvasEditor({
                     aside={
                       <>
                         <DockAction onClick={() => ((fileTarget.current = el.id), videoIn.current?.click())}>{t("cv.videoReplace")}</DockAction>
-                        <DockAction onClick={() => patchEl(el.id, { video: undefined, audio: undefined, loop: undefined })}>{t("cv.videoRemove")}</DockAction>
+                        <DockAction onClick={() => patchEl(el.id, { video: undefined, audio: undefined, loop: undefined, clipIn: undefined, clipOut: undefined, coverAt: undefined })}>{t("cv.videoRemove")}</DockAction>
                       </>
                     }
                     more={<span className="text-xs text-muted-foreground">{t("cv.videoHint")}</span>}
@@ -1165,6 +1186,12 @@ export function CanvasEditor({
                     <DockPick value={el.audio ? "on" : "off"} onPick={(v) => patchEl(el.id, { audio: v === "on" || undefined })} options={[{ v: "off", label: t("cv.videoMute") }, { v: "on", label: t("cv.videoSound") }]} />
                     <DockSep />
                     <DockPick value={el.loop === false ? "once" : "loop"} onPick={(v) => patchEl(el.id, { loop: v === "once" ? false : undefined })} options={[{ v: "loop", label: t("cv.videoLoop") }, { v: "once", label: t("cv.videoOnce") }]} />
+                  </DockRow>
+                )}
+
+                {el?.kind === "image" && el.video && (
+                  <DockRow id="videotrim" label={t("cv.trim")}>
+                    <VideoTrim el={el} onPatch={(p) => patchEl(el.id, p)} />
                   </DockRow>
                 )}
 
