@@ -1,6 +1,7 @@
 import {
   ChevronLeft, ChevronRight, Maximize, Minimize, Moon, NotebookText, QrCode, Smartphone, Sun, X,
 } from "lucide-react";
+import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -12,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePrefs } from "@/lib/prefs";
-import { isBuiltin, restoreBuiltin, usePresentation } from "@/lib/store";
+import { isBuiltin, restoreBuiltin } from "@/lib/store";
 import { appUrl, usePublicOrigin, useSync, type SyncMessage } from "@/lib/sync";
 import { tx, type Locale } from "@/lib/types";
 import { canFullscreen, toggleFullscreen, useFullscreenState } from "@/lib/app-mode";
@@ -21,7 +22,8 @@ import { ACCESS_CODE, cn } from "@/lib/utils";
 
 export default function Present() {
   const { id } = useParams();
-  const deck = shownDeck(usePresentation(id));
+  const { deck: found, loading } = useDeckOrFetch(id);
+  const deck = shownDeck(found);
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
@@ -103,7 +105,7 @@ export default function Present() {
     enabled: !remoteOpen && !shareOpen,
   });
 
-  if (!deck && id && isBuiltin(id)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">

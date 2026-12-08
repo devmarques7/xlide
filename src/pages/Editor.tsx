@@ -1,3 +1,4 @@
+import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Sparkles, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -15,7 +16,7 @@ import { analyzeDeck } from "@/lib/analysis";
 import { LOCALE_SHORT } from "@/lib/i18n";
 import { blankSlide } from "@/lib/importer";
 import { usePrefs } from "@/lib/prefs";
-import { isBuiltin, restoreBuiltin, updatePresentation, usePresentation } from "@/lib/store";
+import { isBuiltin, restoreBuiltin, updatePresentation } from "@/lib/store";
 import { FONT_ROLES, layoutGroups, tx, type DeckIdentity, type FontRole, type Locale, type Presentation, type Slide, type SlideCanvas, type CanvasEl } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
@@ -55,13 +56,13 @@ import { detachFonts } from "@/slides/fonts";
 
 export default function Editor() {
   const { id } = useParams();
-  const deck = usePresentation(id);
+  const { deck, loading } = useDeckOrFetch(id);
   const { t, locale } = usePrefs();
 
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
-  if (!deck && id && isBuiltin(id)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center">

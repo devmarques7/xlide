@@ -132,10 +132,16 @@ function pushToServer(p: Presentation) {
   );
 }
 
-export async function syncFromServer() {
+/* Ao recarregar, o token salvo pode ter vencido (401) ou a rede ainda não voltou: tenta de novo,
+   em vez de deixar o navegador só com a cópia local (que pode não ter o deck aberto). */
+const SYNC_RETRY = [1500, 4000, 10000];
+export async function syncFromServer(attempt = 0): Promise<void> {
+  const retry = () => {
+    if (attempt < SYNC_RETRY.length) setTimeout(() => void syncFromServer(attempt + 1), SYNC_RETRY[attempt]);
+  };
   try {
     const res = await apiFetch("/api/presentations");
-    if (!res.ok) return;
+    if (!res.ok) return retry();
     const remote: Presentation[] = await res.json();
     const byId = new Map(cache.map((p) => [p.id, p]));
     let changed = false;
@@ -153,6 +159,23 @@ export async function syncFromServer() {
     }
   } catch {
     /* offline / static hosting */
+    retry();
+  }
+}
+
+/** Busca um deck no servidor e o põe na lista deste navegador (se faltar ou estiver mais velho). */
+export async function loadPresentation(id: string): Promise<Presentation | undefined> {
+  try {
+    const res = await apiFetch(`/api/presentations/${id}`);
+    if (!res.ok) return undefined;
+    const r: Presentation = await res.json();
+    if (!r || r.id !== id) return undefined;
+    const local = cache.find((p) => p.id === id);
+    if (!local) write([r, ...cache]);
+    else if (r.updatedAt > local.updatedAt) write(cache.map((p) => (p.id === id ? r : p)));
+    return r;
+  } catch {
+    return undefined;
   }
 }
 

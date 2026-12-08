@@ -1,3 +1,4 @@
+import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ChevronLeft, ChevronRight, CircleDot, Maximize, Mic, MicOff, Minimize, Minus, Pause, Play as PlayIcon, Plus, Square, Video, X } from "lucide-react";
 import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { canFullscreen, toggleFullscreen, useFullscreenState, useImmersive } from "@/lib/app-mode";
 import { usePrefs } from "@/lib/prefs";
 import { canFollow, useVoiceFollow } from "@/lib/follow";
-import { isBuiltin, restoreBuiltin, updatePresentation, usePresentation } from "@/lib/store";
+import { isBuiltin, restoreBuiltin, updatePresentation } from "@/lib/store";
 import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clock, loadYouTube, youtubeId, YT_STATE, type YTPlayer } from "@/lib/youtube";
@@ -28,12 +29,13 @@ function slideAt(slides: Slide[], t: number) {
 
 export default function Play() {
   const { id } = useParams();
-  const deck = shownDeck(usePresentation(id));
+  const { deck: found, loading } = useDeckOrFetch(id);
+  const deck = shownDeck(found);
   const { t } = usePrefs();
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
-  if (!deck && id && isBuiltin(id)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">

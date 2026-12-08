@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchPresentation, usePresentation } from "./store";
+import { fetchPresentation, isBuiltin, loadPresentation, usePresentation } from "./store";
 import type { Presentation } from "./types";
 
 /** Loads a deck from this device or, failing that, from the XLIDE server. */
@@ -21,4 +21,29 @@ export function useRemoteDeck(id: string | undefined) {
   }, [id]);
   const deck = !local ? remote : !remote ? local : local.updatedAt >= remote.updatedAt ? local : remote;
   return { deck, loading: loading && !deck };
+}
+
+/** Deck do editor/apresentação: o deste navegador; se não estiver aqui (recarregou antes de sincronizar,
+ *  armazenamento cheio, deck criado em outro aparelho ou pelo MCP), busca no servidor antes de dizer
+ *  "não encontrada". */
+export function useDeckOrFetch(id: string | undefined) {
+  const deck = usePresentation(id);
+  const [tried, setTried] = useState<string | undefined>();
+  const missing = !deck && !!id && !isBuiltin(id);
+  useEffect(() => {
+    if (!missing || !id || tried === id) return;
+    let alive = true;
+    (async () => {
+      for (const wait of [0, 1200, 3500]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        if (!alive) return;
+        if (await loadPresentation(id)) break;
+      }
+      if (alive) setTried(id);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [missing, id, tried]);
+  return { deck, loading: missing && tried !== id };
 }
