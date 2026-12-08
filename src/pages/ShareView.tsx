@@ -7,6 +7,7 @@ import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { LangSwitch } from "@/components/lang-switch";
+import { ShareCover } from "@/components/share-cover";
 import { LogoGlyph } from "@/components/logo";
 import { useBoard } from "@/lib/boards";
 import { usePrefs } from "@/lib/prefs";
@@ -26,7 +27,7 @@ import type { TKey } from "@/lib/i18n";
    Tudo que ele faz vai para os insights do dono (/shares/<id>). */
 
 type Perm = "view" | "comment" | "edit";
-interface Meta { id: string; title: string; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
+interface Meta { id: string; title: string; client?: string | null; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
   share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
@@ -116,8 +117,13 @@ export default function ShareView() {
   const until = m?.expires_at ? new Date(m.expires_at).toLocaleDateString(locale === "pt" ? "pt-BR" : locale, { day: "2-digit", month: "short", year: "numeric" }) : null;
   return (
     <div className="grid min-h-dvh place-items-center bg-background p-6 text-foreground">
-      <div className="w-full max-w-md">
-        <div className="mb-10 flex items-center gap-2.5">
+      {/* com o link ativo: a capa (a mesma da prévia no WhatsApp) ao lado da entrada; no celular, em cima */}
+      <div className={cn("w-full", m?.state === "active" && denied === null ? "grid max-w-5xl items-center gap-8 lg:grid-cols-[1.35fr_1fr] lg:gap-12" : "max-w-md")}>
+        {m?.state === "active" && denied === null && (
+          <ShareCover title={m.title} client={m.client} parts={{ deck: m.show_deck, map: m.show_map, mood: m.show_mood }} expires={m.expires_at} lang={locale} className="border border-border" />
+        )}
+        <div className="w-full">
+        <div className="mb-10 flex items-center gap-2.5 lg:mb-8">
           <LogoGlyph className="size-5" />
           <span style={mono}>XLIDE</span>
         </div>
@@ -140,8 +146,8 @@ export default function ShareView() {
           </>
         ) : (
           <>
-            <p style={mono} className="text-muted-foreground">{t("share.kicker")}</p>
-            <h1 className="display mt-3 text-[clamp(2.5rem,9vw,4.5rem)] leading-[0.95]">{m.title}</h1>
+            <p style={mono} className="text-muted-foreground">{m.client ? t("share.forClient", { client: m.client }) : t("share.kicker")}</p>
+            <h1 className="display mt-3 text-[clamp(2rem,6vw,3rem)] leading-[0.95]">{m.title}</h1>
             <div className="mt-8 border-t border-border pt-4">
               <p style={mono} className="text-muted-foreground">{t("share.includes")}</p>
               <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -176,6 +182,7 @@ export default function ShareView() {
             {err && <p className="mt-3 text-xs text-destructive">{err}</p>}
           </>
         )}
+        </div>
       </div>
     </div>
   );

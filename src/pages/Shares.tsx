@@ -1,4 +1,4 @@
-import { ArrowLeft, BarChart3, Copy, Link2, Loader2, Plus, Power, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, BarChart3, CalendarClock, Check, Copy, Eye, KeyRound, Link2, Loader2, Plus, Power, Settings2, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { usePresentations } from "@/lib/store";
 import { apiFetch } from "@/lib/supabase";
 import { tx } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ShareCover } from "@/components/share-cover";
 import type { TKey } from "@/lib/i18n";
 
 /* Links para clientes (/shares): o dono escolhe o que um cliente vê de um projeto — decks, mapa mental,
@@ -21,7 +22,7 @@ import type { TKey } from "@/lib/i18n";
 type Perm = "view" | "comment" | "edit";
 interface Share {
   id: string; title: string; board_id: string | null; deck_ids: string[]; show_deck: boolean; show_map: boolean; show_mood: boolean; permission: Perm;
-  code: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
+  code: string | null; client?: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
   state: "active" | "expired" | "revoked"; link: string; people?: number; last_seen?: string | null; comments?: number;
 }
 
@@ -97,6 +98,9 @@ export default function Shares() {
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Button variant="outline" size="sm" onClick={() => void copy(shareText(s), t("share.copied"))}><Copy /> {s.code ? t("shares.copyCode") : t("shares.copy")}</Button>
+                    <Button variant="outline" size="sm" asChild>
+                      <a href={`/c/${s.id}${s.code ? `?code=${encodeURIComponent(s.code)}` : ""}`} target="_blank" rel="noreferrer"><Eye /> {t("shares.asClient")}</a>
+                    </Button>
                     <Button variant="outline" size="sm" asChild><Link to={`/shares/${s.id}`}><BarChart3 /> {t("shares.insights")}</Link></Button>
                     <Button variant="ghost" size="sm" onClick={() => setEditing(s)}><Settings2 /></Button>
                   </div>
@@ -138,6 +142,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
   const boards = [...useBoards()].sort((a, b) => b.updatedAt - a.updatedAt);
   const decks = usePresentations().filter((d) => !d.music);
   const [title, setTitle] = useState(initial?.title ?? "");
+  const [client, setClient] = useState(initial?.client ?? "");
   const [boardId, setBoardId] = useState<string>(initial?.board_id ?? boardHint ?? "");
   const [deckIds, setDeckIds] = useState<string[]>(initial?.deck_ids ?? []);
   const [showDeck, setShowDeck] = useState(initial?.show_deck ?? true);
@@ -166,7 +171,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
     setBusy(true);
     try {
       const body: Record<string, unknown> = {
-        title: title.trim() || board?.title || "", board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
+        title: title.trim() || board?.title || "", client: client.trim(), board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
         permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare, allow_download: download,
       };
       if (days !== null) body.days = days;
@@ -192,6 +197,9 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
           </Field>
           <Field label={t("shares.name")}>
             <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={board?.title} />
+          </Field>
+          <Field label={t("shares.client")}>
+            <Input value={client} onChange={(e) => setClient(e.target.value)} placeholder={t("shares.clientPh")} />
           </Field>
           <Field label={t("shares.show")}>
             <Toggle on={showDeck} set={setShowDeck}>{t("share.part.deck")}</Toggle>
@@ -244,6 +252,58 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
           <Field label={t("shares.download")} hint={t("shares.downloadHint")}>
             <Toggle on={download} set={setDownload}>{t("shares.download")}</Toggle>
           </Field>
+        </div>
+      </div>
+      {/* antes de criar: a capa que o cliente vai ver e, em frases simples, tudo o que ele vai poder fazer */}
+      <div className="mt-6 grid gap-6 border-t border-border pt-4 lg:grid-cols-[1.35fr_1fr]">
+        <div>
+          <p className="label-xs text-muted-foreground">{t("shares.preview")}</p>
+          <ShareCover
+            className="mt-2 border border-border"
+            title={title.trim() || board?.title || "XLIDE"}
+            client={client.trim() || null}
+            parts={{ deck: showDeck && deckIds.length > 0, map: !!boardId && showMap, mood: !!boardId && showMood }}
+            expires={days === null ? initial?.expires_at ?? null : days ? new Date(Date.now() + days * 86400_000).toISOString() : null}
+            lang={locale}
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">{t("shares.previewHint")}</p>
+        </div>
+        <div>
+          <p className="label-xs text-muted-foreground">{t("shares.can")}</p>
+          <ul className="mt-2 divide-y divide-border border-y border-border text-sm">
+            {(() => {
+              const see = [showDeck && deckIds.length ? `${t("share.part.deck")}${deckIds.length > 1 ? ` (${deckIds.length})` : ""}` : null, boardId && showMap ? t("share.part.map") : null, boardId && showMood ? t("share.part.mood") : null].filter(Boolean).join(" · ");
+              const until = days === null ? (initial?.expires_at ? new Date(initial.expires_at) : null) : days ? new Date(Date.now() + days * 86400_000) : null;
+              const list = emails.split(/[\s,;]+/).filter((x) => x.includes("@"));
+              const rows: [boolean, string][] = [
+                [!!see, t("shares.can.see", { parts: see || "—" })],
+                [perm !== "view", t("shares.can.comment")],
+                [perm === "edit", t("shares.can.edit")],
+                [download, t("shares.can.download")],
+                [reshare, t("shares.can.reshare")],
+              ];
+              return (
+                <>
+                  {rows.map(([on, label]) => (
+                    <li key={label} className={cn("flex items-start gap-2.5 py-2", !on && "text-muted-foreground")}>
+                      {on ? <Check className="mt-0.5 size-4 shrink-0" /> : <X className="mt-0.5 size-4 shrink-0" />}
+                      <span className={cn(!on && "line-through decoration-muted-foreground/50")}>{label}</span>
+                    </li>
+                  ))}
+                  <li className="flex items-start gap-2.5 py-2">
+                    <KeyRound className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                      {t("shares.can.access")} {useCode ? t("shares.can.code", { code: code.trim() || `(${t("shares.codeAuto")})` }) : `· ${t("shares.can.noCode")}`} · {list.length ? t("shares.can.only", { n: list.length }) : t("shares.can.anyone")}
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5 py-2">
+                    <CalendarClock className="mt-0.5 size-4 shrink-0" />
+                    <span>{until ? t("shares.can.until", { date: until.toLocaleDateString(locale === "pt" ? "pt-BR" : locale, { day: "2-digit", month: "short", year: "numeric" }) }) : t("shares.can.never")}</span>
+                  </li>
+                </>
+              );
+            })()}
+          </ul>
         </div>
       </div>
       <div className="mt-6 flex flex-wrap gap-2 border-t border-border pt-4">

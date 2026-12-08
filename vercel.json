@@ -41,6 +41,10 @@
       "destination": "/v2/inicio.html"
     },
     {
+      "source": "/c/:id",
+      "destination": "/api/x/sharepage?id=:id"
+    },
+    {
       "source": "/((?!api/|v2/|\\.well-known/).*)",
       "destination": "/index.html"
     }
