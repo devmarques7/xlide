@@ -67,6 +67,8 @@ export function textStyle(el: CanvasEl): CSSProperties {
     letterSpacing: el.tracking != null ? `${el.tracking}em` : undefined,
     lineHeight: el.lh ?? 1.1,
     textAlign: el.align ?? "left",
+    // justificar: espalha pela largura toda, inclusive a última linha (ou uma linha só)
+    textAlignLast: el.align === "justify" ? "justify" : undefined,
     color: el.stroke ? "transparent" : (el.color ?? "inherit"),
     WebkitTextStroke: el.stroke ? `${Math.max(1.5, (el.size ?? 48) / 90)}px ${el.color ?? "currentColor"}` : undefined,
     whiteSpace: "pre-wrap",

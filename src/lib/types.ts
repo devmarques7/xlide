@@ -92,7 +92,8 @@ export interface CanvasEl {
   tracking?: number;
   /** Line height (multiplier). */
   lh?: number;
-  align?: "left" | "center" | "right";
+  /** justify = a frase se espalha pela largura toda da caixa (também a última linha). */
+  align?: "left" | "center" | "right" | "justify";
   /** Outlined text. */
   stroke?: boolean;
   color?: string;

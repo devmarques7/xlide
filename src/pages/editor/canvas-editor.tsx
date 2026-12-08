@@ -1,5 +1,5 @@
 import {
-  AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Link2, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
+  AlignCenter, AlignCenterHorizontal, AlignJustify, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Link2, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
 import { Fragment, type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1280,9 +1280,10 @@ export function CanvasEditor({
                       value={tEl.align ?? "left"}
                       onPick={(v) => patchSel(() => ({ align: v === "left" ? undefined : v }), tIds)}
                       options={[
-                        { v: "left", label: <AlignLeft />, title: "←" },
-                        { v: "center", label: <AlignCenter />, title: "↔" },
-                        { v: "right", label: <AlignRight />, title: "→" },
+                        { v: "left", label: <AlignLeft />, title: t("cv.textLeft") },
+                        { v: "center", label: <AlignCenter />, title: t("cv.textCenter") },
+                        { v: "right", label: <AlignRight />, title: t("cv.textRight") },
+                        { v: "justify", label: <AlignJustify />, title: t("cv.textJustify") },
                       ]}
                     />
                     <DockSep />
