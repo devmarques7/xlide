@@ -45,7 +45,9 @@ interface Props {
   lang: Locale;
   fallback: Locale;
   issueCount: (index: number) => number;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, mods?: { add?: boolean; range?: boolean }) => void;
+  /** Slides marcados junto com o aberto (⌘/Shift-clique): ⌘D e ⌫ valem para todos. */
+  marked?: string[];
   onReorder: (slides: Slide[]) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -101,6 +103,7 @@ function SortableThumb({
   fallback,
   issueCount,
   onSelect,
+  marked,
   onDuplicate,
   onDelete,
   onCopy,
@@ -123,7 +126,7 @@ function SortableThumb({
       className={cn("group relative w-40 shrink-0 lg:w-full", isDragging && "z-10 opacity-80")}
       onContextMenu={(e) => {
         e.preventDefault();
-        onSelect(slide.id);
+        if (!marked?.includes(slide.id)) onSelect(slide.id);
         setMenu(true);
       }}
     >
@@ -138,10 +141,10 @@ function SortableThumb({
       <div className="relative">
         <button
           type="button"
-          onClick={() => onSelect(slide.id)}
+          onClick={(e) => onSelect(slide.id, { add: e.metaKey || e.ctrlKey, range: e.shiftKey })}
           className={cn(
             "block w-full rounded-lg ring-offset-2 ring-offset-background transition-shadow",
-            active ? "ring-2 ring-foreground" : "hover:ring-1 hover:ring-border",
+            active ? "ring-2 ring-foreground" : marked?.includes(slide.id) ? "ring-2 ring-foreground/50" : "hover:ring-1 hover:ring-border",
           )}
           aria-current={active}
           aria-label={`${index + 1}`}

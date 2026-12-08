@@ -272,15 +272,56 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  /* vários slides marcados na lista (⌘-clique soma, Shift-clique pega o intervalo) */
+  const [marked, setMarked] = useState<string[]>([]);
+  const pickSlide = (id: string, mods?: { add?: boolean; range?: boolean }) => {
+    if (mods?.range && selected) {
+      const a = deck.slides.findIndex((x) => x.id === selected);
+      const b = deck.slides.findIndex((x) => x.id === id);
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      setMarked(deck.slides.slice(lo, hi + 1).map((x) => x.id));
+    } else if (mods?.add) {
+      const base = marked.length ? marked : selected ? [selected] : [];
+      const next = base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+      setMarked(next);
+      if (!next.includes(id) && next.length) return setSelected(next[next.length - 1]);
+    } else setMarked([]);
+    setSelected(id);
+  };
+  // abrir outro slide por fora da lista (setas, links) desfaz a marcação
+  useEffect(() => {
+    if (marked.length && selected && !marked.includes(selected)) setMarked([]);
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Slides que ⌘D / ⌫ / menu atingem: os marcados (na ordem do deck) ou só o aberto. */
+  const targetSlides = (sid?: string) => {
+    const ids = marked.length > 1 && (!sid || marked.includes(sid)) ? marked : [sid ?? selected].filter(Boolean) as string[];
+    return deck.slides.filter((x) => ids.includes(x.id));
+  };
+  const duplicateSlides = (sid?: string) => {
+    const list = targetSlides(sid);
+    if (!list.length) return;
+    // as cópias entram logo depois do último marcado, na mesma ordem, e ficam marcadas
+    const last = deck.slides.findIndex((x) => x.id === list[list.length - 1].id);
+    const copies = list.map((x) => ({ ...structuredClone(x), id: uid("s_") }));
+    const next = [...deck.slides];
+    next.splice(last + 1, 0, ...copies);
+    setSlides(next);
+    setSelected(copies[0].id);
+    setMarked(copies.length > 1 ? copies.map((x) => x.id) : []);
+  };
+
   /* apagar slide pela lista (⌫/Delete com a miniatura escolhida) e desfazer com ⌘Z */
   const listBox = useRef<HTMLDivElement>(null);
   const listFocus = useRef(false);
   const slideUndo = useRef<{ slides: Slide[]; selected?: string; after: Slide[] }[]>([]);
   const slideRedo = useRef<{ slides: Slide[]; selected?: string; after: Slide[] }[]>([]);
   const deleteSlide = (sid: string) => {
-    const i = deck.slides.findIndex((x) => x.id === sid);
-    if (i < 0 || deck.slides.length <= 1) return;
-    const next = deck.slides.filter((x) => x.id !== sid);
+    const gone = new Set(targetSlides(sid).map((x) => x.id));
+    const i = deck.slides.findIndex((x) => gone.has(x.id));
+    // sempre fica pelo menos um slide
+    if (i < 0 || deck.slides.length - gone.size < 1) return;
+    const next = deck.slides.filter((x) => !gone.has(x.id));
+    setMarked([]);
     slideUndo.current = [...slideUndo.current.slice(-30), { slides: deck.slides, selected, after: next }];
     slideRedo.current = [];
     setSlides(next);
@@ -329,7 +370,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
       if (listFocus.current && mod && !e.shiftKey && e.key.toLowerCase() === "d" && slide) {
         e.preventDefault();
         e.stopPropagation();
-        insertAfter({ ...structuredClone(slide), id: uid("s_") });
+        duplicateSlides();
         return;
       }
       if (listFocus.current && !mod && (e.key === "Backspace" || e.key === "Delete") && slide) {
@@ -530,12 +571,10 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             lang={editLang}
             fallback={deck.defaultLanguage}
             issueCount={(i) => analysis.slides[i]?.issues.filter((x) => x.severity === "warn").length ?? 0}
-            onSelect={setSelected}
+            onSelect={pickSlide}
+            marked={marked}
             onReorder={setSlides}
-            onDuplicate={(sid) => {
-              const s = deck.slides.find((x) => x.id === sid);
-              if (s) insertAfter({ ...structuredClone(s), id: uid("s_") });
-            }}
+            onDuplicate={duplicateSlides}
             onDelete={deleteSlide}
             onHide={(sid, hidden) => setSlides(deck.slides.map((x) => (x.id === sid ? { ...x, hidden: hidden || undefined } : x)))}
             onCopy={(sid) => {
