@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { Loader2, LogOut, MessageSquare, Pencil, Share2, X } from "lucide-react";
+import { LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -256,11 +257,37 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   const tabLabel = (a: ShareArea) => t(a === "deck" ? "share.part.deck" : a === "map" ? "share.part.map" : "share.part.mood");
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header data-share-chrome className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
+      {/* celular: só o nome, a língua e "mais"; as áreas e os comentários ficam embaixo, ao alcance do polegar */}
+      <header data-share-chrome className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:h-14 sm:gap-3 sm:px-5">
         <span aria-hidden className="size-2.5 shrink-0 bg-foreground" />
-        <span className="min-w-0 truncate text-sm font-medium">{s.title}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium sm:flex-none">{s.title}</span>
+        {tab === "deck" && deck && <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} className="sm:hidden" />}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-10 sm:hidden" aria-label={t("share.more")}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-56">
+            <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{data.me.email}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {perm === "edit" && tab === "deck" && full && (
+              <DropdownMenuItem className="h-11" onSelect={() => { tracker.mark("edit_open", "deck", tx(full.title, lang, full.defaultLanguage)); tracker.flush(); navigate(`/p/${full.id}`); }}>
+                <Pencil /> {t("share.edit")}
+              </DropdownMenuItem>
+            )}
+            {data.reshare_link && (
+              <DropdownMenuItem className="h-11" onSelect={() => void copyReshare()}>
+                <Share2 /> {t("share.reshare")}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem className="h-11" onSelect={async () => { tracker.stop(); setShareCtx(null); await signOut(); onLeave(); }}>
+              <LogOut /> {t("share.signOut")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {tabs.length > 1 && (
-          <nav className="ml-2 flex border border-border p-0.5">
+          <nav className="ml-2 hidden border border-border p-0.5 sm:flex">
             {tabs.map((a) => (
               <button key={a} type="button" onClick={() => setTab(a)} className={cn("label-xs h-8 px-2.5", tab === a ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>
                 {tabLabel(a)}
@@ -268,7 +295,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
             ))}
           </nav>
         )}
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className="ml-auto hidden items-center gap-1.5 sm:flex">
           {tab === "deck" && deck && <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} className="hidden sm:flex" />}
           {perm === "edit" && tab === "deck" && full && (
             <Button variant="outline" className="h-9" onClick={() => { tracker.mark("edit_open", "deck", tx(full.title, lang, full.defaultLanguage)); tracker.flush(); navigate(`/p/${full.id}`); }}>
@@ -292,7 +319,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1" onClickCapture={onClick}>
           {tab === "deck" && deck && (
             <DeckScroll
@@ -330,6 +357,47 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
           />
         )}
       </div>
+
+      {/* celular: barra de baixo com as áreas (ícone + nome, a atual em destaque) e os comentários */}
+      {(tabs.length > 1 || perm !== "view") && (
+        <nav data-share-chrome className="flex shrink-0 border-t border-border bg-background sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+          {(tabs.length > 1 ? tabs : []).map((a) => {
+            const Icon = a === "deck" ? PresentationIcon : a === "map" ? Network : LayoutGrid;
+            const on = tab === a && !panel;
+            return (
+              <button
+                key={a}
+                type="button"
+                aria-current={on ? "page" : undefined}
+                onClick={() => { setTab(a); setPanel(false); }}
+                className={cn("relative flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors", on ? "text-foreground" : "text-muted-foreground")}
+              >
+                {on && <span aria-hidden className="absolute inset-x-4 top-0 h-0.5 bg-foreground" />}
+                <span className={cn("grid size-8 place-items-center transition-colors", on && "bg-foreground text-background")}>
+                  <Icon className="size-[18px]" />
+                </span>
+                {tabLabel(a)}
+              </button>
+            );
+          })}
+          {perm !== "view" && (
+            <button
+              type="button"
+              onClick={() => setPanel((p) => !p)}
+              className={cn("relative flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium", panel ? "text-foreground" : "text-muted-foreground")}
+            >
+              {panel && <span aria-hidden className="absolute inset-x-4 top-0 h-0.5 bg-foreground" />}
+              <span className={cn("relative grid size-8 place-items-center", panel && "bg-foreground text-background")}>
+                <MessageSquare className="size-[18px]" />
+                {comments.length > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-4 bg-[#e5322d] px-1 font-mono text-[10px] leading-4 text-white">{comments.length}</span>
+                )}
+              </span>
+              {t("share.comments")}
+            </button>
+          )}
+        </nav>
+      )}
     </div>
   );
 }
@@ -376,7 +444,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, on
       {decks.length > 1 && (
         <div data-share-chrome className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-3 py-2 backdrop-blur sm:px-5">
           {decks.map((d, i) => (
-            <button key={d.id} type="button" onClick={() => setDeckIx(i)} className={cn("label-xs h-8 shrink-0 border px-3", i === deckIx ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
+            <button key={d.id} type="button" onClick={() => setDeckIx(i)} className={cn("label-xs h-10 shrink-0 border px-4 sm:h-8 sm:px-3", i === deckIx ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
               {tx(d.title, lang, d.defaultLanguage)}
             </button>
           ))}
@@ -389,12 +457,12 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, on
         const flow = narrow && s.layout === "art" && s.canvas;
         return (
           <section key={s.id} data-ref={ref} data-label={label} className="border-t border-border pt-3 first:border-t-0">
-            <div className="flex items-end gap-4 px-3 pb-2 sm:px-6">
-              <span style={mono} className="pb-1 text-muted-foreground">{String(i + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}</span>
-              <h2 className="ml-auto truncate text-right text-lg font-light">— {label}</h2>
+            <div className="flex items-center gap-3 px-3 pb-2 sm:items-end sm:gap-4 sm:px-6">
+              <span style={mono} className="shrink-0 text-muted-foreground sm:pb-1">{String(i + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}</span>
+              <h2 className="ml-auto min-w-0 truncate text-right text-sm font-light sm:text-lg">— {label}</h2>
               {canComment && (
-                <button data-share-chrome type="button" onClick={() => onComment(ref, label)} className="label-xs flex h-8 shrink-0 items-center gap-1.5 border border-border px-2 text-muted-foreground hover:text-foreground">
-                  <MessageSquare className="size-3.5" /> {t("share.commentSlide")}
+                <button data-share-chrome type="button" onClick={() => onComment(ref, label)} aria-label={t("share.commentSlide")} className="label-xs flex size-10 shrink-0 items-center justify-center gap-1.5 border border-border text-muted-foreground hover:text-foreground sm:h-8 sm:w-auto sm:px-2">
+                  <MessageSquare className="size-4 sm:size-3.5" /> <span className="hidden sm:inline">{t("share.commentSlide")}</span>
                 </button>
               )}
             </div>
@@ -440,7 +508,7 @@ function CommentsPanel({ shareId, code, comments, target, onAdd, onClose }: {
     setBody("");
   };
   return (
-    <aside data-share-chrome className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-border bg-background sm:static sm:z-auto sm:w-[360px]">
+    <aside data-share-chrome className="absolute inset-0 z-40 flex w-full flex-col border-l border-border bg-background sm:static sm:z-auto sm:w-[360px]">
       <div className="flex h-12 items-center border-b border-border px-4">
         <span className="text-sm font-medium">{t("share.comments")}</span>
         <Button variant="ghost" size="icon" className="ml-auto size-8" onClick={onClose} aria-label="×"><X /></Button>
