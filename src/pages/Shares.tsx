@@ -21,7 +21,7 @@ import type { TKey } from "@/lib/i18n";
 type Perm = "view" | "comment" | "edit";
 interface Share {
   id: string; title: string; board_id: string | null; deck_ids: string[]; show_deck: boolean; show_map: boolean; show_mood: boolean; permission: Perm;
-  code: string | null; emails: string[]; allow_reshare: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
+  code: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
   state: "active" | "expired" | "revoked"; link: string; people?: number; last_seen?: string | null; comments?: number;
 }
 
@@ -149,6 +149,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
   const [code, setCode] = useState(initial?.code ?? "");
   const [emails, setEmails] = useState((initial?.emails ?? []).join(", "));
   const [reshare, setReshare] = useState(initial?.allow_reshare ?? false);
+  const [download, setDownload] = useState(initial?.allow_download ?? false);
   const [busy, setBusy] = useState(false);
   // decks ligados ao board (identity.board) primeiro
   const sorted = useMemo(() => [...decks].sort((a, b) => Number(b.identity?.board === boardId) - Number(a.identity?.board === boardId) || b.updatedAt - a.updatedAt), [decks, boardId]);
@@ -166,7 +167,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
     try {
       const body: Record<string, unknown> = {
         title: title.trim() || board?.title || "", board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
-        permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare,
+        permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare, allow_download: download,
       };
       if (days !== null) body.days = days;
       const s = (await api(initial ? { op: "update", id: initial.id, ...body } : { op: "create", ...body })) as Share;
@@ -239,6 +240,9 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
           </Field>
           <Field label={t("shares.reshare")} hint={t("shares.reshareHint")}>
             <Toggle on={reshare} set={setReshare}>{t("shares.reshare")}</Toggle>
+          </Field>
+          <Field label={t("shares.download")} hint={t("shares.downloadHint")}>
+            <Toggle on={download} set={setDownload}>{t("shares.download")}</Toggle>
           </Field>
         </div>
       </div>

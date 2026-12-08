@@ -32,7 +32,7 @@ function fields(a, creating) {
   if (a.title !== undefined) row.title = String(a.title || "").slice(0, 160);
   if (a.board_id !== undefined) row.board_id = a.board_id || null;
   if (a.deck_ids !== undefined) row.deck_ids = (Array.isArray(a.deck_ids) ? a.deck_ids : [a.deck_ids]).filter(Boolean).map(String).slice(0, 20);
-  for (const k of ["show_deck", "show_map", "show_mood", "allow_reshare"]) if (a[k] !== undefined) row[k] = !!a[k];
+  for (const k of ["show_deck", "show_map", "show_mood", "allow_reshare", "allow_download"]) if (a[k] !== undefined) row[k] = !!a[k];
   if (a.permission !== undefined) { if (!PERMS.includes(a.permission)) throw new Error("permission: view, comment ou edit"); row.permission = a.permission; }
   if (a.days !== undefined) row.expires_at = daysToDate(a.days);
   else if (a.expires_at !== undefined) row.expires_at = a.expires_at || null;
@@ -218,7 +218,7 @@ async function guestRoute(req, res) {
     const board = s.board_id && (s.show_map || s.show_mood || s.permission === "edit") ? filterBoard(await boardStoreSb.get(s.board_id).catch(() => null), s) : null;
     const comments = s.permission !== "view" ? await rest(`xlide_share_comments?select=id,author_name,author_email,area,ref,label,body,created_at,resolved_at&share_id=eq.${enc(id)}&order=created_at.asc`) : [];
     return res.json({
-      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
+      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
       me: { email: adm.user.email, name: adm.user.name, guest_id: gid, team },
       reshare_link: s.allow_reshare && gid ? `${originOf(req)}/c/${s.id}?de=${gid}` : null,
       decks, board, comments,
@@ -312,6 +312,7 @@ const shareProps = {
   code: { type: ["string", "boolean"], description: "Código de acesso: true gera 6 dígitos, texto define o código, \"\" tira o código." },
   emails: { type: "array", items: { type: "string" }, description: "Só estes e-mails entram (vazio = qualquer pessoa com o link, sempre com login Google)." },
   allow_reshare: { type: "boolean", description: "O cliente pode repassar: ganha um link próprio e quem entra por ele fica registrado como convidado dele." },
+  allow_download: { type: "boolean", description: "O cliente pode baixar o PDF dos decks (na língua escolhida) e compartilhar o link pelo celular." },
 };
 export const SHARE_TOOLS = [
   { name: "share_project", description: "Cria um link para o cliente ver o projeto (/c/<id>): decks escolhidos + mapa mental e/ou moodboard do board, com permissão (ver, comentar, editar), validade em dias, código opcional, e-mails permitidos e se ele pode repassar. Quem abre entra com o Google; o dono acompanha tudo em share_insights. Devolve o link e o código.", inputSchema: S(shareProps) },
@@ -324,7 +325,7 @@ export const isShareTool = (n) => NAMES.has(n);
 const mins = (ms) => Math.round((ms || 0) / 6000) / 10;
 export async function callShareTool(name, a = {}, origin = "") {
   if (!hasSupabase) throw new Error("Supabase não configurado.");
-  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, insights: `${origin}/shares/${s.id}` };
+  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, insights: `${origin}/shares/${s.id}` };
   switch (name) {
     case "share_project": return out(await createShare(a, currentActor()?.id));
     case "list_shares": return (await listShares(a)).map((s) => ({ ...out(s), people: s.people, last_seen: s.last_seen, comments: s.comments }));

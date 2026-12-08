@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
+import { ArrowDownToLine, LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ type Perm = "view" | "comment" | "edit";
 interface Meta { id: string; title: string; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
-  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
+  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
   me: { email: string; name: string | null; guest_id: string | null; team: boolean };
   reshare_link: string | null;
   decks: Presentation[];
@@ -189,6 +189,114 @@ function GoogleMark() {
   );
 }
 
+/** Celular ou tablet em pé: a apresentação vira tela cheia (um slide por tela, no formato do celular). */
+const NARROW_Q = "(max-width: 760px), (max-aspect-ratio: 9/10)";
+function useNarrow() {
+  const [n, setN] = useState(() => typeof matchMedia !== "undefined" && matchMedia(NARROW_Q).matches);
+  useEffect(() => {
+    const m = matchMedia(NARROW_Q);
+    const f = () => setN(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return n;
+}
+
+/** Zoom com dois dedos (até 4×) e duplo toque (2,5× ↔ 1×); com zoom, um dedo arrasta. Sem zoom, rola normal. */
+function ZoomBox({ children, className, style }: { children: React.ReactNode; className?: string; style?: CSSProperties }) {
+  const box = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    const el = box.current, ct = inner.current;
+    if (!el || !ct) return;
+    const st = { s: 1, x: 0, y: 0 };
+    let g: { kind: "pinch" | "pan"; d0: number; s0: number; mx: number; my: number; x0: number; y0: number; px: number; py: number } | null = null;
+    let lastTap = 0;
+    let moved = false;
+    const apply = (anim = false) => {
+      const w = el.clientWidth, h = el.clientHeight;
+      st.x = Math.min(0, Math.max(w * (1 - st.s), st.x));
+      st.y = Math.min(0, Math.max(h * (1 - st.s), st.y));
+      ct.style.transition = anim ? "transform 220ms ease" : "none";
+      ct.style.transform = st.s === 1 ? "" : `translate(${st.x}px, ${st.y}px) scale(${st.s})`;
+      setZoomed(st.s > 1);
+    };
+    const rel = (t: Touch) => {
+      const b = el.getBoundingClientRect();
+      return { x: t.clientX - b.left, y: t.clientY - b.top };
+    };
+    const zoomAt = (s: number, mx: number, my: number, s0: number, x0: number, y0: number) => {
+      const cx = (mx - x0) / s0, cy = (my - y0) / s0;
+      st.s = s;
+      st.x = mx - cx * s;
+      st.y = my - cy * s;
+    };
+    const start = (e: TouchEvent) => {
+      moved = false;
+      if (e.touches.length === 2) {
+        const a = rel(e.touches[0]), b = rel(e.touches[1]);
+        g = { kind: "pinch", d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: st.s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, x0: st.x, y0: st.y, px: 0, py: 0 };
+        e.preventDefault();
+      } else if (e.touches.length === 1 && st.s > 1) {
+        const a = rel(e.touches[0]);
+        g = { kind: "pan", d0: 0, s0: st.s, mx: 0, my: 0, x0: st.x, y0: st.y, px: a.x, py: a.y };
+      }
+    };
+    const move = (e: TouchEvent) => {
+      if (!g) return;
+      moved = true;
+      e.preventDefault();
+      if (g.kind === "pinch" && e.touches.length === 2) {
+        const a = rel(e.touches[0]), b = rel(e.touches[1]);
+        const s = Math.min(4, Math.max(1, (g.s0 * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0));
+        zoomAt(s, g.mx, g.my, g.s0, g.x0, g.y0);
+        st.x += (a.x + b.x) / 2 - g.mx;
+        st.y += (a.y + b.y) / 2 - g.my;
+        apply();
+      } else if (g.kind === "pan" && e.touches.length === 1) {
+        const a = rel(e.touches[0]);
+        st.x = g.x0 + a.x - g.px;
+        st.y = g.y0 + a.y - g.py;
+        apply();
+      }
+    };
+    const end = (e: TouchEvent) => {
+      if (e.touches.length) return;
+      if (g?.kind === "pinch" && st.s < 1.05) ((st.s = 1), (st.x = 0), (st.y = 0), apply(true));
+      g = null;
+      // duplo toque: aproxima onde tocou ou volta ao tamanho normal
+      if (!moved && e.changedTouches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 300) {
+          const p = rel(e.changedTouches[0]);
+          if (st.s > 1) ((st.s = 1), (st.x = 0), (st.y = 0));
+          else zoomAt(2.5, p.x, p.y, st.s, st.x, st.y);
+          apply(true);
+          lastTap = 0;
+        } else lastTap = now;
+      }
+    };
+    el.addEventListener("touchstart", start, { passive: false });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    };
+  }, []);
+  return (
+    <div ref={box} className={cn("relative overflow-hidden", className)} style={{ ...style, touchAction: zoomed ? "none" : "pan-y" }}>
+      <div ref={inner} style={{ width: "100%", height: "100%", transformOrigin: "0 0" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── o projeto aberto ───────────── */
 function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: () => void }) {
   const { t, locale } = usePrefs();
@@ -207,6 +315,26 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   const [deckIx, setDeckIx] = useState(0);
   const [panel, setPanel] = useState(false);
   const [comments, setComments] = useState<Comment[]>(data.comments);
+  // celular/tablet em pé na apresentação: tela cheia; os controles somem sozinhos e voltam com um toque
+  const narrow = useNarrow();
+  const immersive = narrow && tab === "deck" && !panel;
+  const [chrome, setChrome] = useState(true);
+  const [hint, setHint] = useState(false);
+  useEffect(() => {
+    if (!immersive) return setChrome(true);
+    if (!chrome) return;
+    const id = setTimeout(() => {
+      setChrome(false);
+      // na primeira vez, avisa que um toque traz os controles de volta
+      if (!ss.get("xlide.share.tapHint")) {
+        ss.set("xlide.share.tapHint", "1");
+        setHint(true);
+        setTimeout(() => setHint(false), 2600);
+      }
+    }, 3200);
+    return () => clearTimeout(id);
+  }, [immersive, chrome]);
+  const hidden = immersive && !chrome;
   const focus = useRef<{ area: string; ref: string; label: string } | null>(null);
 
   const tracker = useMemo(() => new ShareTracker(s.id, () => ({ token: accessToken(), code: code || undefined })), [s.id, code]);
@@ -254,14 +382,48 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
     toast.success(t("share.copied"), { description: t("share.reshareHint") });
   };
 
+  // PDF e compartilhar (quando o dono permite no link)
+  const canDownload = !!s.allow_download && tab === "deck" && !!full;
+  const pdfUrl = full ? `/s/${full.id}/pdf?lang=${lang}` : "";
+  const openPdf = () => {
+    tracker.mark("open", "deck", "PDF");
+    tracker.flush();
+    window.open(pdfUrl, "_blank", "noopener");
+  };
+  const shareLink = async () => {
+    const url = data.reshare_link ?? `${location.origin}/c/${s.id}`;
+    if (data.reshare_link) tracker.mark("reshare", tab);
+    tracker.flush();
+    if (navigator.share) {
+      await navigator.share({ title: s.title, url }).catch(() => {});
+      return;
+    }
+    await navigator.clipboard.writeText(url).catch(() => {});
+    toast.success(t("share.copied"));
+  };
+
   const tabLabel = (a: ShareArea) => t(a === "deck" ? "share.part.deck" : a === "map" ? "share.part.map" : "share.part.mood");
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
-      {/* celular: só o nome, a língua e "mais"; as áreas e os comentários ficam embaixo, ao alcance do polegar */}
-      <header data-share-chrome className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 sm:h-14 sm:gap-3 sm:px-5">
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      {/* celular: só o nome, a língua e "mais"; as áreas e os comentários ficam embaixo, ao alcance do polegar.
+          Na apresentação em tela cheia, o topo e a barra de baixo flutuam por cima do slide e somem sozinhos. */}
+      <header
+        data-share-chrome
+        className={cn(
+          "flex h-12 shrink-0 items-center gap-2 border-b border-border px-3 transition-[transform,opacity] duration-300 sm:h-14 sm:gap-3 sm:px-5",
+          immersive && "absolute inset-x-0 top-0 z-30 bg-background/90 backdrop-blur",
+          hidden && "pointer-events-none -translate-y-full opacity-0",
+        )}
+        style={immersive ? { paddingTop: "env(safe-area-inset-top)", height: "calc(3rem + env(safe-area-inset-top))" } : undefined}
+      >
         <span aria-hidden className="size-2.5 shrink-0 bg-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm font-medium sm:flex-none">{s.title}</span>
         {tab === "deck" && deck && <LangSwitch languages={deck.languages} value={lang} onChange={setMyLang} label={t("present.language")} className="sm:hidden" />}
+        {canDownload && (
+          <Button variant="ghost" size="icon" className="size-10 sm:hidden" onClick={openPdf} aria-label={t("share.pdf")}>
+            <ArrowDownToLine />
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="size-10 sm:hidden" aria-label={t("share.more")}>
@@ -276,7 +438,17 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
                 <Pencil /> {t("share.edit")}
               </DropdownMenuItem>
             )}
-            {data.reshare_link && (
+            {s.allow_download && (
+              <DropdownMenuItem className="h-11" onSelect={() => void shareLink()}>
+                <Share2 /> {t("share.shareLink")}
+              </DropdownMenuItem>
+            )}
+            {canDownload && (
+              <DropdownMenuItem className="h-11" onSelect={openPdf}>
+                <ArrowDownToLine /> {t("share.pdf")}
+              </DropdownMenuItem>
+            )}
+            {data.reshare_link && !s.allow_download && (
               <DropdownMenuItem className="h-11" onSelect={() => void copyReshare()}>
                 <Share2 /> {t("share.reshare")}
               </DropdownMenuItem>
@@ -302,6 +474,11 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
               <Pencil /> <span className="hidden sm:inline">{t("share.edit")}</span>
             </Button>
           )}
+          {canDownload && (
+            <Button variant="outline" className="h-9" onClick={openPdf}>
+              <ArrowDownToLine /> <span className="hidden sm:inline">{t("share.pdf")}</span>
+            </Button>
+          )}
           {perm !== "view" && (
             <Button variant={panel ? "default" : "outline"} className="h-9" onClick={() => setPanel((p) => !p)}>
               <MessageSquare /> <span className="hidden sm:inline">{t("share.comments")}</span>
@@ -320,7 +497,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1" onClickCapture={onClick}>
+        <div className="relative min-w-0 flex-1" onClickCapture={onClick} onClick={(e) => { if (immersive && !(e.target as Element).closest("[data-share-chrome], a, button")) setChrome((c) => !c); }}>
           {tab === "deck" && deck && (
             <DeckScroll
               deck={deck}
@@ -329,6 +506,8 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
               deckIx={deckIx}
               setDeckIx={(i) => { tracker.setSlide(null); setDeckIx(i); }}
               lang={lang}
+              immersive={immersive}
+              hidden={hidden}
               canComment={perm !== "view"}
               onSlide={(ref, label) => tracker.setSlide(ref, label)}
               onComment={(ref, label) => { tracker.setSlide(ref, label); setPanel(true); }}
@@ -358,9 +537,22 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
         )}
       </div>
 
+      {hint && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-10 z-40 flex justify-center">
+          <span className="bg-foreground/85 px-3 py-2 text-xs text-background">{t("share.tapHint")}</span>
+        </div>
+      )}
       {/* celular: barra de baixo com as áreas (ícone + nome, a atual em destaque) e os comentários */}
       {(tabs.length > 1 || perm !== "view") && (
-        <nav data-share-chrome className="flex shrink-0 border-t border-border bg-background sm:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+        <nav
+          data-share-chrome
+          className={cn(
+            "flex shrink-0 border-t border-border bg-background transition-[transform,opacity] duration-300 sm:hidden",
+            immersive && "absolute inset-x-0 bottom-0 z-30 bg-background/90 backdrop-blur",
+            hidden && "pointer-events-none translate-y-full opacity-0",
+          )}
+          style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        >
           {(tabs.length > 1 ? tabs : []).map((a) => {
             const Icon = a === "deck" ? PresentationIcon : a === "map" ? Network : LayoutGrid;
             const on = tab === a && !panel;
@@ -406,8 +598,8 @@ function slideName(s: Slide, i: number, lang: Locale, fb: Locale) {
   return tx(s.title, lang, fb) || tx(s.eyebrow, lang, fb) || `Slide ${i + 1}`;
 }
 
-function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, onSlide, onComment }: {
-  deck: Presentation; full: Presentation; decks: Presentation[]; deckIx: number; setDeckIx: (i: number) => void; lang: Locale; canComment: boolean;
+function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hidden, canComment, onSlide, onComment }: {
+  deck: Presentation; full: Presentation; decks: Presentation[]; deckIx: number; setDeckIx: (i: number) => void; lang: Locale; immersive: boolean; hidden: boolean; canComment: boolean;
   onSlide: (ref: string, label: string) => void; onComment: (ref: string, label: string) => void;
 }) {
   const { t } = usePrefs();
@@ -415,7 +607,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, on
   const fb = deck.defaultLanguage;
   const onSlideRef = useRef(onSlide);
   onSlideRef.current = onSlide;
-  const narrow = typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px), (max-aspect-ratio: 9/10)").matches;
+  const narrow = useNarrow();
   // o slide que mais aparece na tela é o "atual"
   useEffect(() => {
     const el = root.current;
@@ -437,24 +629,68 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, on
     );
     el.querySelectorAll("[data-ref]").forEach((s) => io.observe(s));
     return () => io.disconnect();
-  }, [deck]);
+  }, [deck, immersive]);
+
+  const chips = decks.length > 1 && (
+    <div
+      data-share-chrome
+      className={cn(
+        "flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-3 py-2 backdrop-blur transition-opacity duration-300 sm:px-5",
+        immersive ? "absolute inset-x-0 z-20" : "sticky top-0 z-10",
+        hidden && "pointer-events-none opacity-0",
+      )}
+      style={immersive ? { top: "calc(3rem + env(safe-area-inset-top))" } : undefined}
+    >
+      {decks.map((d, i) => (
+        <button key={d.id} type="button" onClick={() => setDeckIx(i)} className={cn("label-xs h-10 shrink-0 border px-4 sm:h-8 sm:px-3", i === deckIx ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
+          {tx(d.title, lang, d.defaultLanguage)}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <div ref={root} className="absolute inset-0 overflow-y-auto">
-      {decks.length > 1 && (
-        <div data-share-chrome className="sticky top-0 z-10 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-3 py-2 backdrop-blur sm:px-5">
-          {decks.map((d, i) => (
-            <button key={d.id} type="button" onClick={() => setDeckIx(i)} className={cn("label-xs h-10 shrink-0 border px-4 sm:h-8 sm:px-3", i === deckIx ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
-              {tx(d.title, lang, d.defaultLanguage)}
-            </button>
-          ))}
-        </div>
-      )}
+    <>
+      {immersive && chips}
+    <div ref={root} className={cn("absolute inset-0 overflow-y-auto", immersive && "snap-y snap-mandatory overscroll-contain")}>
+      {!immersive && chips}
       {deck.slides.map((s, i) => {
         const n = full.slides.findIndex((x) => x.id === s.id);
         const ref = `${full.id}:${n}`;
         const label = slideName(s, n, lang, fb);
         const flow = narrow && s.layout === "art" && s.canvas;
+        if (immersive)
+          return (
+            // tela cheia: o slide ocupa a tela toda (formato do celular), número e comentar flutuam e somem junto
+            <section key={s.id} data-ref={ref} data-label={label} className="relative h-full snap-start snap-always">
+              <ZoomBox className="h-full w-full">
+                {flow ? (
+                  <VideoModeCtx.Provider value="play">
+                    <CanvasPoster canvas={s.canvas!} lang={lang} fallback={fb} height="100%" />
+                  </VideoModeCtx.Provider>
+                ) : (
+                  <div className="relative h-full w-full overflow-hidden">
+                    <DeckLook deck={deck} lang={lang}>
+                      <SlideView slide={s} lang={lang} fallback={fb} live animate />
+                    </DeckLook>
+                  </div>
+                )}
+              </ZoomBox>
+              <div
+                data-share-chrome
+                className={cn("absolute inset-x-0 z-10 flex items-center gap-3 px-3 transition-opacity duration-300", hidden && "pointer-events-none opacity-0")}
+                style={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
+              >
+                <span style={mono} className="bg-background/85 px-2 py-1 text-foreground backdrop-blur">{String(i + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}</span>
+                <span className="min-w-0 truncate bg-background/85 px-2 py-1 text-xs backdrop-blur">{label}</span>
+                {canComment && (
+                  <button type="button" onClick={() => onComment(ref, label)} aria-label={t("share.commentSlide")} className="ml-auto grid size-10 shrink-0 place-items-center bg-background/85 backdrop-blur">
+                    <MessageSquare className="size-4" />
+                  </button>
+                )}
+              </div>
+            </section>
+          );
         return (
           <section key={s.id} data-ref={ref} data-label={label} className="border-t border-border pt-3 first:border-t-0">
             <div className="flex items-center gap-3 px-3 pb-2 sm:items-end sm:gap-4 sm:px-6">
@@ -483,6 +719,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, canComment, on
         );
       })}
     </div>
+    </>
   );
 }
 
