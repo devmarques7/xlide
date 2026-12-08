@@ -133,6 +133,17 @@ function CanvasMenu({ at, items, onClose }: { at: { x: number; y: number }; item
 const typingIn = (tg: HTMLElement | null) =>
   !!tg && (tg.isContentEditable || tg.tagName === "TEXTAREA" || (tg.tagName === "INPUT" && !/^(range|checkbox|radio|button|submit|reset|color|file)$/i.test((tg as HTMLInputElement).type)));
 
+/** Cursor no ponto clicado (Chrome/Safari: caretRangeFromPoint; Firefox: caretPositionFromPoint). */
+function caretRangeAt(x: number, y: number, root: HTMLElement): Range | null {
+  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+  let r: Range | null = null;
+  if (d.caretPositionFromPoint) {
+    const p = d.caretPositionFromPoint(x, y);
+    if (p) ((r = document.createRange()), r.setStart(p.offsetNode, p.offset), r.collapse(true));
+  } else if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+  return r && root.contains(r.startContainer) ? r : null;
+}
+
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 /* Clipboard shared by every slide (and kept in this browser), so an element copied on one page pastes on another. */
@@ -292,6 +303,7 @@ export function CanvasEditor({
   }, [selIds]);
   const [draft, setDraft] = useState<SlideCanvas | null>(null);
   const [guides, setGuides] = useState<Guide>({});
+  const dblAt = useRef<{ x: number; y: number } | null>(null);
   const drag = useRef<Drag | null>(null);
   const pasteKey = useRef(0);
   const downAt = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -1085,7 +1097,8 @@ export function CanvasEditor({
                     if (e.kind === "box" && !isLine(e)) return addTextAt(ev, e);
                     // inside a group or a multiple selection, double-click picks just this element
                     setSelIds([e.id]);
-                    if (e.kind === "text") setEditing(e.id);
+                    // texto: entra na edição com o cursor onde foi o duplo clique (já em edição, o duplo clique escolhe a palavra)
+                    if (e.kind === "text" && editing !== e.id) ((dblAt.current = { x: ev.clientX, y: ev.clientY }), setEditing(e.id));
                     if (e.kind === "image") e.src ? startCrop(e.id) : ((fileTarget.current = e.id), fileIn.current?.click());
                   };
                   const off = e.lock && !selIds.includes(e.id);
@@ -1129,9 +1142,11 @@ export function CanvasEditor({
                                 n.innerHTML = richToHtml(tx(e.text, lang, fallback));
                               }
                               if (n && document.activeElement !== n && !n.contains(document.activeElement)) {
-                                n.focus();
-                                const r = document.createRange();
-                                r.selectNodeContents(n);
+                                n.focus({ preventScroll: true });
+                                const at = dblAt.current;
+                                dblAt.current = null;
+                                const r = (at && caretRangeAt(at.x, at.y, n)) || document.createRange();
+                                if (!at || !n.contains(r.startContainer)) r.selectNodeContents(n);
                                 getSelection()?.removeAllRanges();
                                 getSelection()?.addRange(r);
                               }
@@ -1152,7 +1167,8 @@ export function CanvasEditor({
                               if (lineSelectKey(ev, ev.currentTarget)) return;
                               if (ev.key === "Escape") (ev.currentTarget as HTMLElement).blur();
                             }}
-                            style={{ ...textStyle(e), outline: "none", minHeight: "1em", cursor: "text" }}
+                            data-xedit=""
+                            style={{ ...textStyle(e), outline: "none", minHeight: "1em", cursor: "text", userSelect: "text", WebkitUserSelect: "text" }}
                           />
                         ) : undefined
                       }

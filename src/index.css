@@ -142,7 +142,10 @@
     font-feature-settings: "ss01", "cv11";
     min-height: 100dvh;
   }
-  ::selection { background: var(--foreground); color: var(--background); }
+  :where(:not([data-xedit], [data-xedit] *))::selection { background: var(--foreground); color: var(--background); }
+  /* texto em edição no canvas: o trecho selecionado fica marcado em roxo e mantém a cor e a fonte dele */
+  [data-xedit]::selection,
+  [data-xedit] *::selection { background: rgba(124, 58, 237, 0.42); }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
 
