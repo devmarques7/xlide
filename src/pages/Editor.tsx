@@ -325,6 +325,13 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
         e.stopPropagation();
         return void redoSlide();
       }
+      // ⌘D com a lista em foco: duplica o slide escolhido (no canvas, ⌘D duplica o item)
+      if (listFocus.current && mod && !e.shiftKey && e.key.toLowerCase() === "d" && slide) {
+        e.preventDefault();
+        e.stopPropagation();
+        insertAfter({ ...structuredClone(slide), id: uid("s_") });
+        return;
+      }
       if (listFocus.current && !mod && (e.key === "Backspace" || e.key === "Delete") && slide) {
         e.preventDefault();
         e.stopPropagation();

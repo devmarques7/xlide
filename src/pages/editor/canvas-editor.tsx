@@ -128,6 +128,10 @@ function CanvasMenu({ at, items, onClose }: { at: { x: number; y: number }; item
   );
 }
 
+/** Campo onde a pessoa está escrevendo (aí as teclas são do campo, não do canvas). */
+const typingIn = (tg: HTMLElement | null) =>
+  !!tg && (tg.isContentEditable || tg.tagName === "TEXTAREA" || (tg.tagName === "INPUT" && !/^(range|checkbox|radio|button|submit|reset|color|file)$/i.test((tg as HTMLInputElement).type)));
+
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 /* Clipboard shared by every slide (and kept in this browser), so an element copied on one page pastes on another. */
@@ -766,7 +770,10 @@ export function CanvasEditor({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tg = e.target as HTMLElement;
-      if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      // só ignora quando se está digitando; depois de mexer num controle deslizante, seletor ou botão do painel,
+      // ⌘D, ⌫, ⌘Z e as setas continuam valendo para o canvas
+      if (typingIn(tg)) return;
+      if (tg.tagName === "SELECT" && e.key.startsWith("Arrow")) return;
       if (cropping) {
         if (e.key === "Escape" || e.key === "Enter") (e.preventDefault(), doneCrop());
         return;
