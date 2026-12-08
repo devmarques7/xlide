@@ -123,6 +123,9 @@ function writeClip(els: CanvasEl[]) {
   }
   window.dispatchEvent(new Event("xlide:clip"));
 }
+/** O canvas avisa a seleção (ids) e a barra lateral pede para escolher itens (ids). */
+export const SEL_EVENT = "xlide:canvas-sel";
+export const PICK_EVENT = "xlide:canvas-pick";
 /** Event the Assets panel sends to put an element on the open canvas slide. */
 export const INSERT_EVENT = "xlide:canvas-insert";
 /** Uploads remembered per deck, so every import shows up in Assets. */
@@ -236,6 +239,18 @@ export function CanvasEditor({
   const CANVAS_H = page?.h ?? CANVAS_H0;
   const [ref, fit] = useCanvasFit<HTMLDivElement>(CANVAS_W, CANVAS_H);
   const [selIds, setSelIds] = useState<string[]>([]);
+  // a barra lateral (Conteúdo) mostra o item escolhido no topo e pode escolher outro
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(SEL_EVENT, { detail: selIds }));
+  }, [selIds]);
+  useEffect(() => {
+    const on = (e: Event) => setSelIds((e as CustomEvent<string[]>).detail ?? []);
+    window.addEventListener(PICK_EVENT, on);
+    return () => {
+      window.removeEventListener(PICK_EVENT, on);
+      window.dispatchEvent(new CustomEvent(SEL_EVENT, { detail: [] }));
+    };
+  }, []);
   // selection box (screen px) while dragging on an empty spot, or with ⌘/Shift over items
   const [band, setBand] = useState<{ l: number; t: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);

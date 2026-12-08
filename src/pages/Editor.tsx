@@ -27,6 +27,7 @@ import { SlideContentForm } from "./editor/fields";
 import { CanvasEditor, rememberUpload } from "./editor/canvas-editor";
 import { AssetsPanel } from "./editor/assets-panel";
 import { GraphicsPanel } from "./editor/graphics-panel";
+import { CanvasContentLive } from "./editor/canvas-content";
 import { isMusicDeck, MusicDeckPanel, MusicSlideFields, MusicStylePanel, MusicTimePanel } from "./editor/music-panels";
 import { AnalysisPanel, DeckPanel, DesignPanel, JsonPanel } from "./editor/panels";
 import { IdentityPanel } from "./editor/identity-panel";
@@ -698,6 +699,25 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             </div>
             <div className="p-4 pb-24 lg:pb-8">
               <TabsContent value="content">
+                {slide?.canvas && canvasSlide && (
+                  <div className="mb-6">
+                    <CanvasContentLive
+                      slideId={slide.id}
+                      deckId={deck.id}
+                      els={pageMode === "phone" && slide.canvas.phone ? slide.canvas.phone.els : slide.canvas.els}
+                      lang={editLang}
+                      fallback={deck.defaultLanguage}
+                      onEls={(fn) => {
+                        const c = slide.canvas!;
+                        if (pageMode === "phone" && c.phone) patchSlide({ canvas: { ...c, phone: { ...c.phone, els: fn(c.phone.els) } } });
+                        else {
+                          const els = fn(c.els);
+                          patchSlide({ canvas: { ...c, els, phone: syncPhone(c.phone, els) } });
+                        }
+                      }}
+                    />
+                  </div>
+                )}
                 {slide && (
                   <SlideContentForm
                     key={slide.id}
