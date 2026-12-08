@@ -258,6 +258,73 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  /* apagar slide pela lista (⌫/Delete com a miniatura escolhida) e desfazer com ⌘Z */
+  const listBox = useRef<HTMLDivElement>(null);
+  const listFocus = useRef(false);
+  const slideUndo = useRef<{ slides: Slide[]; selected?: string; after: Slide[] }[]>([]);
+  const slideRedo = useRef<{ slides: Slide[]; selected?: string; after: Slide[] }[]>([]);
+  const deleteSlide = (sid: string) => {
+    const i = deck.slides.findIndex((x) => x.id === sid);
+    if (i < 0 || deck.slides.length <= 1) return;
+    const next = deck.slides.filter((x) => x.id !== sid);
+    slideUndo.current = [...slideUndo.current.slice(-30), { slides: deck.slides, selected, after: next }];
+    slideRedo.current = [];
+    setSlides(next);
+    const near = next[Math.min(i, next.length - 1)]?.id;
+    if (near) setSelected(near);
+    toast(t("editor.slideDeleted"), { action: { label: t("editor.undo"), onClick: () => undoSlide() } });
+  };
+  const undoSlide = () => {
+    const u = slideUndo.current.pop();
+    if (!u) return false;
+    slideRedo.current.push({ slides: u.slides, selected: u.selected, after: u.after });
+    setSlides(u.slides);
+    if (u.selected) setSelected(u.selected);
+    return true;
+  };
+  const redoSlide = () => {
+    const r = slideRedo.current.pop();
+    if (!r) return false;
+    slideUndo.current.push(r);
+    setSlides(r.after);
+    const keep = r.after.find((x) => x.id === r.selected)?.id ?? r.after[0]?.id;
+    if (keep) setSelected(keep);
+    return true;
+  };
+  useEffect(() => {
+    const down = (e: PointerEvent) => (listFocus.current = !!listBox.current?.contains(e.target as Node));
+    const key = (e: KeyboardEvent) => {
+      const tg = e.target as HTMLElement;
+      if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      if (document.querySelector("[role=dialog],[role=menu]")) return;
+      const mod = e.metaKey || e.ctrlKey;
+      // desfazer o slide apagado: com a lista em foco, ou se nada mudou no deck desde que ele foi apagado
+      const lastU = slideUndo.current[slideUndo.current.length - 1];
+      const lastR = slideRedo.current[slideRedo.current.length - 1];
+      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey && lastU && (listFocus.current || deck.slides === lastU.after)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return void undoSlide();
+      }
+      if (mod && e.key.toLowerCase() === "z" && e.shiftKey && lastR && (listFocus.current || deck.slides === lastR.slides)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return void redoSlide();
+      }
+      if (listFocus.current && !mod && (e.key === "Backspace" || e.key === "Delete") && slide) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteSlide(slide.id);
+      }
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key, true);
+    };
+  });
+
   /* slide inteiro: ⌘/Ctrl+C sem elemento selecionado (ou com a página selecionada) copia o slide;
      ⌘/Ctrl+V com um slide no clipboard (de qualquer navegador ou deck) cola depois do atual.
      O canvas escuta no document, então já tratou elementos antes de chegar aqui. */
@@ -435,6 +502,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               }}
             />
           </div>
+          <div ref={listBox} className="contents">
           <SlideList
             slides={deck.slides}
             selected={slide?.id}
@@ -447,7 +515,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               const s = deck.slides.find((x) => x.id === sid);
               if (s) insertAfter({ ...structuredClone(s), id: uid("s_") });
             }}
-            onDelete={(sid) => setSlides(deck.slides.filter((x) => x.id !== sid))}
+            onDelete={deleteSlide}
             onHide={(sid, hidden) => setSlides(deck.slides.map((x) => (x.id === sid ? { ...x, hidden: hidden || undefined } : x)))}
             onCopy={(sid) => {
               copySlide(deck.slides.find((x) => x.id === sid));
@@ -489,6 +557,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
               </DropdownMenu>
             }
           />
+          </div>
         </aside>
 
         {/* Stage on top, editing underneath (Edit mode dock + the tab panels) */}
