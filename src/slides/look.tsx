@@ -1,3 +1,4 @@
+import type { BrandTextCtx } from "./brand-text";
 import { createContext, useContext, type ReactNode } from "react";
 import { DEFAULT_ACCENT, tx, type BrandTheme, type DeckIdentity, type EntryAnim, type Locale, type MusicTrack, type Presentation, type Template } from "@/lib/types";
 
@@ -16,6 +17,8 @@ export interface Look {
   fonts?: DeckIdentity["fonts"];
   /** Entry animation of the deck. */
   entry?: EntryAnim;
+  /** Textos e cores da marca para os campos dos elementos gráficos. */
+  brand?: BrandTextCtx;
 }
 
 const LookCtx = createContext<Look>({ template: "editorial", accent: DEFAULT_ACCENT });
@@ -32,6 +35,7 @@ export function lookOf(deck: Presentation | undefined, lang?: Locale): Look {
     lang: lang ?? deck?.defaultLanguage,
     fonts: deck?.identity && deck.identity.apply !== false ? deck.identity.fonts : undefined,
     entry: deck?.entry,
+    brand: deck?.identity ? { texts: { ...deck.identity.kitTexts, ...deck.identity.texts }, palette: deck.identity.palette } : undefined,
   };
 }
 

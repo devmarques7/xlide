@@ -19,7 +19,7 @@ import { usePrefs } from "@/lib/prefs";
 import { isBuiltin, restoreBuiltin, updatePresentation } from "@/lib/store";
 import { FONT_ROLES, layoutGroups, tx, type DeckIdentity, type FontRole, type Locale, type Presentation, type Slide, type SlideCanvas, type CanvasEl } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { DeckLook } from "@/slides/look";
+import { DeckLook, lookOf } from "@/slides/look";
 import { SlideFrame } from "@/slides/SlideView";
 import { PHONE_H, PHONE_W } from "@/slides/canvas";
 import { snapPhone } from "@/slides/phone-snap";
@@ -674,7 +674,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                 <MotionPanel deck={deck} slide={slide} lang={editLang} onDeck={update} onSlide={patchSlide} />
               </TabsContent>
               <TabsContent value="graphics">
-                <GraphicsPanel canvasOpen={canvasSlide} />
+                <GraphicsPanel canvasOpen={canvasSlide} brand={lookOf(deck).brand} />
               </TabsContent>
               <TabsContent value="json">
                 <JsonPanel

@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
+import { fillBrandText } from "./brand-text";
+import { useLook } from "./look";
 import { CANVAS_H, CANVAS_W, canvasFonts, ElBody, htmlInk, richText, sanitize, textStyle } from "./canvas";
 
 /* ───────── Responsive flow for canvas slides ─────────
@@ -150,6 +152,7 @@ function Text({ el, lang, fallback, frame }: { el: CanvasEl; lang: Locale; fallb
 function HtmlFit({ el, lang, frame }: { el: CanvasEl; lang: Locale; frame: Frame }) {
   const box = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(0);
+  const { brand } = useLook();
   useEffect(() => {
     const n = box.current;
     if (!n) return;
@@ -162,7 +165,7 @@ function HtmlFit({ el, lang, frame }: { el: CanvasEl; lang: Locale; frame: Frame
     <div ref={box} data-it="" data-eid={el.id} style={{ width: `min(100%, ${el.w}px, calc(${photoH(el)} * ${(el.w / el.h).toFixed(4)}))`, aspectRatio: `${el.w} / ${el.h}`, position: "relative", overflow: "hidden", opacity: el.opacity, ...place(el, frame) }}>
       {k > 0 && (
         <div className="xs-cv-html-fit" data-l={lang} style={{ position: "absolute", left: 0, top: 0, width: el.w, height: el.h, transform: `scale(${k})`, transformOrigin: "0 0", background: el.bg }}>
-          <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
+          <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(fillBrandText(el.html ?? "", brand)) }} />
         </div>
       )}
     </div>

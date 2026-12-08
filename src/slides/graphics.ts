@@ -1,3 +1,4 @@
+import { B } from "./brand-text";
 import { KIT_ICONS, kitSvg } from "./kit-icons";
 /* Biblioteca de elementos gráficos do XLIDE: SVGs desenhados em código, agrupados por estilo.
    Tudo usa currentColor: no canvas o elemento entra como bloco "html" e a cor vem de el.color,
@@ -195,7 +196,7 @@ export const GRAPHICS: Graphic[] = [
     svg: svg(
       520,
       90,
-      C(30, 40, 26) + L(16, 40, 44, 40) + C(88, 40, 26) + L(70, 58, 106, 22) + C(146, 40, 26) + `<path d="M146 56 L146 26 M136 36 L146 26 L156 36"/>` + C(204, 40, 26) + C(204, 40, 12) + T(244, 32, 18, "[ACTIVATED]", "start", 700) + L(244, 44, 510, 44, ' stroke-width="1"') + `<path d="M502 38 L512 44 L502 50" stroke-width="1"/>` + T(244, 66, 12, "PRIMARY · ROUTE · VERIFIED") + T(244, 84, 12, "CHECKSUM: OK | THROUGHPUT: HIGH"),
+      C(30, 40, 26) + L(16, 40, 44, 40) + C(88, 40, 26) + L(70, 58, 106, 22) + C(146, 40, 26) + `<path d="M146 56 L146 26 M136 36 L146 26 L156 36"/>` + C(204, 40, 26) + C(204, 40, 12) + T(244, 32, 18, "[ACTIVATED]", "start", 700) + L(244, 44, 510, 44, ' stroke-width="1"') + `<path d="M502 38 L512 44 L502 50" stroke-width="1"/>` + T(244, 66, 12, B("words.0.u", "PRIMARY") + " · " + B("words.1.u", "ROUTE") + " · " + B("words.2.u", "VERIFIED")) + T(244, 84, 12, "CHECKSUM: OK | THROUGHPUT: HIGH"),
     ),
   },
   {
@@ -391,7 +392,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "módulo pílula vertical",
     w: 160,
     h: 320,
-    svg: svg(160, 320, R(4, 4, 152, 312, ' rx="76"') + C(80, 82, 62) + C(80, 238, 62) + L(4, 160, 156, 160, ' stroke-width="1"') + T(80, 300, 11, "[MODULE]", "middle")),
+    svg: svg(160, 320, R(4, 4, 152, 312, ' rx="76"') + C(80, 82, 62) + C(80, 238, 62) + L(4, 160, 156, 160, ' stroke-width="1"') + T(80, 300, 11, "[" + B("product.u", "MODULE") + "]", "middle")),
   },
   {
     id: "node-burst",
@@ -486,7 +487,7 @@ export const GRAPHICS: Graphic[] = [
     svg: svg(
       420,
       260,
-      R(1, 1, 418, 258) + L(1, 50, 419, 50) + T(210, 34, 20, "PRIORITY SHIPPING", "middle", 700) + T(16, 80, 13, "FROM") + T(120, 80, 13, "RAHMAT SEMANGKA", "start", 700) + T(16, 104, 13, "DATE") + T(120, 104, 13, "03/12/2024") + L(1, 120, 419, 120) + T(16, 148, 13, "TO") + T(120, 148, 13, "BUDI KIPAS ANGIN", "start", 700) + T(120, 168, 13, "DURIAN RUNTUH, RT02/05") + T(16, 196, 13, "PHONE") + T(120, 196, 13, "+52 6623728 826") + L(1, 212, 419, 212) + barcode(16, 222, 260, 28, 5) + T(404, 244, 13, "NO 12345", "end"),
+      R(1, 1, 418, 258) + L(1, 50, 419, 50) + T(210, 34, 20, "PRIORITY SHIPPING", "middle", 700) + T(16, 80, 13, "FROM") + T(120, 80, 13, B("name.u", "RAHMAT SEMANGKA"), "start", 700) + T(16, 104, 13, "DATE") + T(120, 104, 13, B("date", "03/12/2024")) + L(1, 120, 419, 120) + T(16, 148, 13, "TO") + T(120, 148, 13, B("product.u", "BUDI KIPAS ANGIN"), "start", 700) + T(120, 168, 13, B("place.u", "DURIAN RUNTUH, RT02/05")) + T(16, 196, 13, "PHONE") + T(120, 196, 13, B("handle", "+52 6623728 826")) + L(1, 212, 419, 212) + barcode(16, 222, 260, 28, 5) + T(404, 244, 13, "NO " + B("code.u", "12345"), "end"),
       GROT,
       1.5,
     ),
@@ -501,7 +502,7 @@ export const GRAPHICS: Graphic[] = [
     svg: svg(
       340,
       200,
-      T(0, 16, 13, "COLOR TYPE", "start", 700) + T(340, 16, 13, "BLUE", "end", 700) + L(0, 28, 340, 28) + [["A1", "#9CAFD5"], ["A2", "#809BD0"], ["A3", "#6684BF"], ["A4", "#4C6CAC"], ["A5", "#37599C"]].map(([k, h], i) => R(0, 42 + i * 30, 16, 16, ` fill="currentColor" fill-opacity="${0.25 + i * 0.18}" stroke="none"`) + T(28, 55 + i * 30, 13, `[${k}]`) + T(110, 55 + i * 30, 13, h) + T(340, 55 + i * 30, 13, "100%", "end")).join("") + L(0, 194, 340, 194, ' stroke-width="1"'),
+      T(0, 16, 13, "COLOR TYPE", "start", 700) + T(340, 16, 13, B("palname.0.u", "BLUE"), "end", 700) + L(0, 28, 340, 28) + [["A1", "#9CAFD5"], ["A2", "#809BD0"], ["A3", "#6684BF"], ["A4", "#4C6CAC"], ["A5", "#37599C"]].map(([k, h], i) => R(0, 42 + i * 30, 16, 16, ` fill="${B(`palfill.${i}`, "currentColor")}" fill-opacity="${B(`palop.${i}`, String(0.25 + i * 0.18))}" stroke="none"`) + T(28, 55 + i * 30, 13, `[${k}]`) + T(110, 55 + i * 30, 13, B(`pal.${i}`, h)) + T(340, 55 + i * 30, 13, "100%", "end")).join("") + L(0, 194, 340, 194, ' stroke-width="1"'),
       GROT,
       1.5,
     ),
@@ -522,7 +523,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "número lote envio peso",
     w: 340,
     h: 130,
-    svg: svg(340, 130, ["LOT NUMBER:|000/0001", "SHIP DATE:|3/12/2024", "WEIGHT:|2,45 KG", "ORIGIN:|SUKOMAKMUR"].map((row, i) => { const [a, b] = row.split("|"); return T(0, 22 + i * 32, 14, a) + T(340, 22 + i * 32, 14, b, "end", 700) + L(0, 32 + i * 32, 340, 32 + i * 32, ' stroke-width="1"'); }).join(""), GROT),
+    svg: svg(340, 130, ["LOT NUMBER:|" + B("code.u", "000/0001"), "SHIP DATE:|" + B("date", "3/12/2024"), "WEIGHT:|2,45 KG", "ORIGIN:|" + B("place.u", "SUKOMAKMUR")].map((row, i) => { const cut = row.indexOf("|"), a = row.slice(0, cut), b = row.slice(cut + 1); return T(0, 22 + i * 32, 14, a) + T(340, 22 + i * 32, 14, b, "end", 700) + L(0, 32 + i * 32, 340, 32 + i * 32, ' stroke-width="1"'); }).join(""), GROT),
   },
   {
     id: "care-icons",
@@ -553,7 +554,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "barras progresso humor esforço porcentagem",
     w: 420,
     h: 120,
-    svg: svg(420, 120, [["MOOD", 10], ["INSPIRATION", 60], ["EFFORT", 5], ["CONSISTENCY", 25]].map(([k, v], i) => { const x = i * 106; const w = 96; return T(x, 14, 11, String(k)) + R(x, 40, w, 30, ` fill="currentColor" fill-opacity="${0.15 + (Number(v) / 100) * 0.85}" stroke="none"`) + T(x, 96, 13, `${v}%`, "start", 700) + L(x, 106, x + w, 106, ' stroke-width="1"'); }).join(""), GROT),
+    svg: svg(420, 120, [[B("words.0.u", "MOOD"), 10], [B("words.1.u", "INSPIRATION"), 60], [B("words.2.u", "EFFORT"), 5], [B("words.3.u", "CONSISTENCY"), 25]].map(([k, v], i) => { const x = i * 106; const w = 96; return T(x, 14, 11, String(k)) + R(x, 40, w, 30, ` fill="currentColor" fill-opacity="${0.15 + (Number(v) / 100) * 0.85}" stroke="none"`) + T(x, 96, 13, `${v}%`, "start", 700) + L(x, 106, x + w, 106, ' stroke-width="1"'); }).join(""), GROT),
   },
   {
     id: "signature",
@@ -562,7 +563,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "assinar aprovado documento",
     w: 360,
     h: 110,
-    svg: svg(360, 110, T(0, 14, 12, "SIGNATURE", "start", 700) + `<path d="M40 74 C60 30 80 30 70 64 C64 84 100 40 112 56 C120 68 130 46 146 52 C160 58 150 80 176 60 C196 44 214 70 236 54 C250 44 262 58 300 50" stroke-width="2.5" stroke-linecap="round"/>` + L(0, 88, 360, 88, ' stroke-width="1"') + T(0, 106, 11, "DESIGNED BY") + T(360, 106, 11, "[NO] #005", "end"), GROT),
+    svg: svg(360, 110, T(0, 14, 12, "SIGNATURE", "start", 700) + `<path d="M40 74 C60 30 80 30 70 64 C64 84 100 40 112 56 C120 68 130 46 146 52 C160 58 150 80 176 60 C196 44 214 70 236 54 C250 44 262 58 300 50" stroke-width="2.5" stroke-linecap="round"/>` + L(0, 88, 360, 88, ' stroke-width="1"') + T(0, 106, 11, "DESIGNED BY " + B("author.u", "")) + T(360, 106, 11, "[NO] #" + B("code.u", "005"), "end"), GROT),
   },
   {
     id: "stamp",
@@ -580,7 +581,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "shot on data arquivo",
     w: 360,
     h: 150,
-    svg: svg(360, 150, R(1, 1, 358, 148) + ["SHOT ON|SMARTPHONE", "DATE|12/6/2023 5:55PM", "FILE NAME|IMG175549", "FORMAT|4:5 · RAW"].map((row, i) => { const [a, b] = row.split("|"); return T(14, 30 + i * 32, 13, a) + T(130, 30 + i * 32, 13, ":") + T(150, 30 + i * 32, 13, b, "start", 700); }).join(""), GROT, 1.5),
+    svg: svg(360, 150, R(1, 1, 358, 148) + ["SHOT ON|" + B("product.u", "SMARTPHONE"), "DATE|" + B("date", "12/6/2023 5:55PM"), "FILE NAME|" + B("code.u", "IMG175549"), "FORMAT|4:5 · RAW"].map((row, i) => { const cut = row.indexOf("|"), a = row.slice(0, cut), b = row.slice(cut + 1); return T(14, 30 + i * 32, 13, a) + T(130, 30 + i * 32, 13, ":") + T(150, 30 + i * 32, 13, b, "start", 700); }).join(""), GROT, 1.5),
   },
 
   /* ══════════ TIPOGRÁFICO ══════════ */
@@ -600,7 +601,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "número módulo sync",
     w: 220,
     h: 180,
-    svg: svg(220, 180, T(0, 70, 76, "0079", "start", 700) + Array.from({ length: 8 }, (_, i) => R(i * 26, 92, 18, 30, ' rx="9"' + (i < 3 ? FILL : ""))).join("") + T(0, 152, 13, "MODULE") + T(0, 170, 13, "SYNC COMPLETE")),
+    svg: svg(220, 180, T(0, 70, 76, "0079", "start", 700) + Array.from({ length: 8 }, (_, i) => R(i * 26, 92, 18, 30, ' rx="9"' + (i < 3 ? FILL : ""))).join("") + T(0, 152, 13, B("product.u", "MODULE")) + T(0, 170, 13, "SYNC COMPLETE")),
   },
   {
     id: "coords",
@@ -609,7 +610,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "posição alvo números",
     w: 420,
     h: 60,
-    svg: svg(420, 60, T(0, 18, 14, "TARGET: SUBSYSTEM-03") + T(0, 48, 24, "02.44 / 118.09 / 352.01", "start", 700)),
+    svg: svg(420, 60, T(0, 18, 14, "TARGET: " + B("place.u", "SUBSYSTEM-03")) + T(0, 48, 24, B("coords", "02.44 / 118.09 / 352.01"), "start", 700)),
   },
   {
     id: "katakana",
@@ -636,7 +637,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "data ano 2026 rodapé",
     w: 340,
     h: 40,
-    svg: svg(340, 40, L(0, 20, 90, 20) + T(170, 27, 20, "YEAR // 2026", "middle", 700) + L(250, 20, 340, 20)),
+    svg: svg(340, 40, L(0, 20, 90, 20) + T(170, 27, 20, "YEAR // " + B("year", "2026"), "middle", 700) + L(250, 20, 340, 20)),
   },
   {
     id: "archive-log",
@@ -645,7 +646,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "título log arquivo header",
     w: 380,
     h: 110,
-    svg: svg(380, 110, T(0, 32, 30, "ARCHIVE_LOG", "start", 700) + L(0, 46, 380, 46) + T(0, 72, 13, "ACCESS") + T(0, 92, 13, "CONFIRMED") + T(380, 72, 13, "NODE:", "end") + T(380, 92, 13, "EGH-9328", "end") + `<g transform="translate(360 18)">${rays(0, 0, 6, 12, 8, 0, 360, ' stroke-width="2"')}</g>`),
+    svg: svg(380, 110, T(0, 32, 30, "ARCHIVE_LOG", "start", 700) + L(0, 46, 380, 46) + T(0, 72, 13, "ACCESS") + T(0, 92, 13, "CONFIRMED") + T(380, 72, 13, "NODE:", "end") + T(380, 92, 13, B("code.u", "EGH-9328"), "end") + `<g transform="translate(360 18)">${rays(0, 0, 6, 12, 8, 0, 360, ' stroke-width="2"')}</g>`),
   },
   {
     id: "giant-word",
@@ -654,7 +655,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "título epoch display",
     w: 470,
     h: 120,
-    svg: svg(470, 120, T(0, 84, 92, "EPOCH", "start", 800) + R(360, 30, 110, 50, ' rx="25"' + FILL) + C(385, 55, 16, ' stroke="var(--xg-bg,#fff)"') + T(0, 112, 13, "FIRMWARE_02 · DATA_842.XML · VERIFY"), GROT),
+    svg: svg(470, 120, T(0, 84, 92, B("name.u", "EPOCH"), "start", 800) + R(360, 30, 110, 50, ' rx="25"' + FILL) + C(385, 55, 16, ' stroke="var(--xg-bg,#fff)"') + T(0, 112, 13, "FIRMWARE_02 · DATA_842.XML · VERIFY"), GROT),
   },
   {
     id: "file-tag",
@@ -663,7 +664,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "arquivo xml txt log",
     w: 300,
     h: 70,
-    svg: svg(300, 70, R(1, 1, 220, 30, ' rx="15"') + T(111, 22, 14, "EXPORT//2026", "middle") + T(0, 60, 14, "LOG_834.TXT") + C(250, 16, 10) + C(278, 16, 10, FILL)),
+    svg: svg(300, 70, R(1, 1, 220, 30, ' rx="15"') + T(111, 22, 14, "EXPORT//" + B("year", "2026"), "middle") + T(0, 60, 14, "LOG_834.TXT") + C(250, 16, 10) + C(278, 16, 10, FILL)),
   },
   {
     id: "variant",
@@ -672,7 +673,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "versão número etiqueta",
     w: 300,
     h: 90,
-    svg: svg(300, 90, T(0, 18, 14, "OUTPUT: DIGITAL") + T(0, 40, 14, "[INDEX] 00030741", "start", 700) + T(0, 78, 30, "VARIANT 033", "start", 700)),
+    svg: svg(300, 90, T(0, 18, 14, "OUTPUT: DIGITAL") + T(0, 40, 14, "[INDEX] 00030741", "start", 700) + T(0, 78, 30, "VARIANT " + B("edition.u", "033"), "start", 700)),
   },
 
   /* ══════════ DADOS ══════════ */
@@ -683,7 +684,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "cluster fluxo hierarquia nós",
     w: 300,
     h: 240,
-    svg: svg(300, 240, T(0, 18, 16, "DATACLUSTER", "start", 700) + L(150, 30, 150, 70) + C(150, 78, 8) + L(40, 100, 260, 100) + L(150, 86, 150, 100) + [40, 110, 190, 260].map((x) => L(x, 100, x, 150) + C(x, 158, 8, FILL)).join("") + L(110, 166, 110, 200) + R(70, 200, 80, 26) + T(110, 218, 12, "[START]", "middle") + L(260, 166, 260, 210) + C(260, 222, 12) + L(252, 214, 268, 230) + L(268, 214, 252, 230)),
+    svg: svg(300, 240, T(0, 18, 16, B("name.u", "DATACLUSTER"), "start", 700) + L(150, 30, 150, 70) + C(150, 78, 8) + L(40, 100, 260, 100) + L(150, 86, 150, 100) + [40, 110, 190, 260].map((x) => L(x, 100, x, 150) + C(x, 158, 8, FILL)).join("") + L(110, 166, 110, 200) + R(70, 200, 80, 26) + T(110, 218, 12, "[START]", "middle") + L(260, 166, 260, 210) + C(260, 222, 12) + L(252, 214, 268, 230) + L(268, 214, 252, 230)),
   },
   {
     id: "dot-matrix",
@@ -755,7 +756,7 @@ export const GRAPHICS: Graphic[] = [
     tags: "processo etapas diagrama",
     w: 480,
     h: 80,
-    svg: svg(480, 80, ["INPUT", "PROCESS", "OUTPUT"].map((k, i) => R(i * 170, 16, 120, 48) + T(i * 170 + 60, 45, 13, k, "middle", 700) + (i < 2 ? L(i * 170 + 120, 40, i * 170 + 166, 40) + `<path d="M${i * 170 + 158} 34 L${i * 170 + 168} 40 L${i * 170 + 158} 46"/>` : "")).join("")),
+    svg: svg(480, 80, [B("words.0.u", "INPUT"), B("words.1.u", "PROCESS"), B("words.2.u", "OUTPUT")].map((k, i) => R(i * 170, 16, 120, 48) + T(i * 170 + 60, 45, 13, k, "middle", 700) + (i < 2 ? L(i * 170 + 120, 40, i * 170 + 166, 40) + `<path d="M${i * 170 + 158} 34 L${i * 170 + 168} 40 L${i * 170 + 158} 46"/>` : "")).join("")),
   },
   {
     id: "network",
@@ -817,13 +818,13 @@ export const GRAPHICS: Graphic[] = [
   { id: "hf-mic", style: "hifi", name: ["Microfone", "Microphone", "Microfoon"], tags: "voz podcast gravação", w: 80, h: 120, svg: svg(80, 120, R(22, 4, 36, 64, ' rx="18"' + FILL) + `<path d="M10 52 A30 30 0 0 0 70 52" stroke-width="4"/>` + L(40, 82, 40, 112, ' stroke-width="4"') + L(22, 112, 58, 112, ' stroke-width="4"') + C(40, 22, 5, ACC)) },
 
   /* ══════════ LOCKUPS ══════════ */
-  { id: "lk-frame", style: "lockup", name: ["Nome em volta", "Name around a square", "Naam rondom"], tags: "logo quadrado moldura texto", w: 200, h: 200, svg: svg(200, 200, R(40, 40, 120, 120) + T(100, 30, 15, "Studio Name", "middle", 700) + T(100, 182, 15, "Design Office", "middle", 700) + T(0, 0, 15, "Visual", "middle", 700, ' transform="translate(28 100) rotate(-90)"') + T(0, 0, 15, "Since 2026", "middle", 700, ' transform="translate(172 100) rotate(90)"'), GROT, 2) },
-  { id: "lk-grid-line", style: "lockup", name: ["Grade de letras", "Letter grid", "Letterraster"], tags: "monograma caixa mono", w: 340, h: 100, svg: svg(340, 100, R(2, 2, 96, 96, ' stroke-width="2"') + T(22, 40, 22, "X") + T(66, 40, 22, "L") + T(44, 64, 22, "I") + T(22, 88, 22, "D") + T(66, 88, 22, "/") + T(124, 34, 20, "XLIDE_STUDIO") + T(124, 60, 20, "SLIDES, IDEAS") + T(124, 86, 20, "AND SERVICES")) },
-  { id: "lk-grid-solid", style: "lockup", name: ["Grade cheia", "Solid letter grid", "Gevuld letterraster"], tags: "monograma bloco invertido", w: 340, h: 100, svg: svg(340, 100, R(0, 0, 100, 100, FILL) + `<g fill="var(--xg-bg,#fff)">${["22,40,X", "66,40,L", "44,64,I", "22,88,D", "66,88,/"].map((v) => { const [x, y, c] = v.split(","); return `<text x="${x}" y="${y}" font-size="22" stroke="none">${c}</text>`; }).join("")}</g>` + T(124, 34, 20, "XLIDE_STUDIO") + T(124, 60, 20, "SLIDES, IDEAS") + T(124, 86, 20, "AND SERVICES")) },
-  { id: "lk-word-stack", style: "lockup", name: ["Sigla + nome", "Acronym + name", "Acroniem + naam"], tags: "wordmark sigla pilha", w: 420, h: 100, svg: svg(420, 100, T(0, 80, 92, "XLDS", "start", 800, ' letter-spacing="-3"') + T(250, 36, 18, "Xlide", "start", 700) + T(250, 60, 18, "Design", "start", 700) + T(250, 84, 18, "Studio", "start", 700), GROT) },
-  { id: "lk-stairs", style: "lockup", name: ["Escada de letras", "Letter staircase", "Lettertrap"], tags: "monograma diagonal", w: 160, h: 160, svg: svg(160, 160, T(14, 46, 44, "X", "start", 800) + T(64, 96, 44, "L", "start", 800) + T(114, 146, 44, "S", "start", 800), GROT) },
-  { id: "lk-rotate", style: "lockup", name: ["Letras giradas", "Rotated letters", "Gedraaide letters"], tags: "vertical monograma rotação", w: 120, h: 240, svg: svg(120, 240, T(24, 62, 56, "X", "start", 800) + T(0, 0, 56, "D", "start", 800, ' transform="translate(84 130) rotate(-90)"') + T(0, 0, 56, "L", "start", 800, ' transform="translate(84 182) rotate(-90)"') + T(0, 0, 56, "S", "start", 800, ' transform="translate(84 236) rotate(-90)"'), GROT) },
-  { id: "lk-dash", style: "lockup", name: ["Nome com travessão", "Dashed name", "Naam met streep"], tags: "assinatura tipográfica lista", w: 300, h: 110, svg: svg(300, 110, T(0, 28, 26, "Xlide Studio", "start", 700) + T(0, 62, 26, "— Slides &", "start", 700) + T(0, 96, 26, "Ideas", "start", 700), GROT) },
+  { id: "lk-frame", style: "lockup", name: ["Nome em volta", "Name around a square", "Naam rondom"], tags: "logo quadrado moldura texto", w: 200, h: 200, svg: svg(200, 200, R(40, 40, 120, 120) + T(100, 30, 15, B("name", "Studio Name"), "middle", 700) + T(100, 182, 15, B("tagline", "Design Office"), "middle", 700) + T(0, 0, 15, B("product", "Visual"), "middle", 700, ' transform="translate(28 100) rotate(-90)"') + T(0, 0, 15, "Since " + B("year", "2026"), "middle", 700, ' transform="translate(172 100) rotate(90)"'), GROT, 2) },
+  { id: "lk-grid-line", style: "lockup", name: ["Grade de letras", "Letter grid", "Letterraster"], tags: "monograma caixa mono", w: 340, h: 100, svg: svg(340, 100, R(2, 2, 96, 96, ' stroke-width="2"') + T(22, 40, 22, B("short.0.u", "X")) + T(66, 40, 22, B("short.1.u", "L")) + T(44, 64, 22, B("short.2.u", "I")) + T(22, 88, 22, B("short.3.u", "D")) + T(66, 88, 22, "/") + T(124, 34, 20, B("name.u", "XLIDE_STUDIO")) + T(124, 60, 20, B("tagline.h0.u", "SLIDES, IDEAS")) + T(124, 86, 20, B("tagline.h1.u", "AND SERVICES"))) },
+  { id: "lk-grid-solid", style: "lockup", name: ["Grade cheia", "Solid letter grid", "Gevuld letterraster"], tags: "monograma bloco invertido", w: 340, h: 100, svg: svg(340, 100, R(0, 0, 100, 100, FILL) + `<g fill="var(--xg-bg,#fff)">${[`22,40,${B("short.0.u", "X")}`, `66,40,${B("short.1.u", "L")}`, `44,64,${B("short.2.u", "I")}`, `22,88,${B("short.3.u", "D")}`, "66,88,/"].map((v) => { const [x, y, c] = v.split(","); return `<text x="${x}" y="${y}" font-size="22" stroke="none">${c}</text>`; }).join("")}</g>` + T(124, 34, 20, B("name.u", "XLIDE_STUDIO")) + T(124, 60, 20, B("tagline.h0.u", "SLIDES, IDEAS")) + T(124, 86, 20, B("tagline.h1.u", "AND SERVICES"))) },
+  { id: "lk-word-stack", style: "lockup", name: ["Sigla + nome", "Acronym + name", "Acroniem + naam"], tags: "wordmark sigla pilha", w: 420, h: 100, svg: svg(420, 100, T(0, 80, 92, B("short.u", "XLDS"), "start", 800, ' letter-spacing="-3"') + T(250, 36, 18, B("name", "Xlide"), "start", 700) + T(250, 60, 18, B("tagline.h0", "Design"), "start", 700) + T(250, 84, 18, B("tagline.h1", "Studio"), "start", 700), GROT) },
+  { id: "lk-stairs", style: "lockup", name: ["Escada de letras", "Letter staircase", "Lettertrap"], tags: "monograma diagonal", w: 160, h: 160, svg: svg(160, 160, T(14, 46, 44, B("short.0.u", "X"), "start", 800) + T(64, 96, 44, B("short.1.u", "L"), "start", 800) + T(114, 146, 44, B("short.2.u", "S"), "start", 800), GROT) },
+  { id: "lk-rotate", style: "lockup", name: ["Letras giradas", "Rotated letters", "Gedraaide letters"], tags: "vertical monograma rotação", w: 120, h: 240, svg: svg(120, 240, T(24, 62, 56, B("short.0.u", "X"), "start", 800) + T(0, 0, 56, B("short.1.u", "D"), "start", 800, ' transform="translate(84 130) rotate(-90)"') + T(0, 0, 56, B("short.2.u", "L"), "start", 800, ' transform="translate(84 182) rotate(-90)"') + T(0, 0, 56, B("short.3.u", "S"), "start", 800, ' transform="translate(84 236) rotate(-90)"'), GROT) },
+  { id: "lk-dash", style: "lockup", name: ["Nome com travessão", "Dashed name", "Naam met streep"], tags: "assinatura tipográfica lista", w: 300, h: 110, svg: svg(300, 110, T(0, 28, 26, B("name", "Xlide Studio"), "start", 700) + T(0, 62, 26, "— " + B("tagline.h0", "Slides &"), "start", 700) + T(0, 96, 26, B("tagline.h1", "Ideas"), "start", 700), GROT) },
 ];
 
 /* ══════════ KIT · PICTOGRAMAS (kit-icons.ts) ══════════ */

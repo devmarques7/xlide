@@ -43,7 +43,8 @@ function identityFromBrand(b, keepBoard) {
   const refs = [...(b.logos || []).map((x) => ({ url: x.url, note: "Logo" + (x.note ? " · " + x.note : "") })), ...(b.references || []), ...(b.images || []).map((x) => ({ url: x.url, note: x.note || "Imagem da marca" }))].filter((x) => x && x.url);
   const rules = [b.voice && "Tom de voz: " + b.voice, b.rules?.do?.length && "Fazer: " + b.rules.do.join("; "), b.rules?.dont?.length && "Evitar: " + b.rules.dont.join("; ")].filter(Boolean).join("\n");
   return { palette: (b.palette || []).map((c) => ({ hex: c.hex, name: c.name, role: ROLES.includes(c.role) ? c.role : "support" })), fonts: b.fonts ? { heading: b.fonts.heading, body: b.fonts.body } : undefined,
-    references: refs.slice(0, 24), mood: b.about || b.voice || undefined, notes: rules || undefined, board: b.board_id || keepBoard, brand_id: b.id, apply: true };
+    references: refs.slice(0, 24), mood: b.about || b.voice || undefined, notes: rules || undefined, board: b.board_id || keepBoard, brand_id: b.id, apply: true,
+    kitTexts: b.texts && Object.keys(b.texts).length ? b.texts : { ...(b.name ? { name: b.name } : {}), ...(b.tagline ? { tagline: b.tagline } : {}) } };
 }
 /* aplica o kit num deck: identidade + (opcional) fundo/fonte/tom padrão em todos os slides */
 function brandDeck(d, b, restyle, k = 0) {
@@ -145,6 +146,18 @@ const slideOutline = (d, l) => d.slides.map((s, i) => ({ n: i + 1, id: s.id, lay
 /* ── identidade do deck (cores, tipografia, referências, tom) e pedidos para a IA ── */
 const ROLES = ["primary", "background", "text", "accent", "support"];
 const HEX = /^#[0-9a-f]{6}$/i;
+/* textos da marca (elementos gráficos: nome, sigla, slogan, produto, versão, ano, local…) */
+const TEXT_KEYS = ["name", "short", "tagline", "product", "edition", "year", "place", "coords", "code", "site", "handle", "author", "date"];
+function cleanTexts(raw, base = {}) {
+  if (!raw || typeof raw !== "object") return base;
+  const t = { ...(base || {}) };
+  for (const k of TEXT_KEYS) if (raw[k] !== undefined) { const v = raw[k] == null ? "" : String(raw[k]).trim().slice(0, 120); if (v) t[k] = v; else delete t[k]; }
+  if (raw.words !== undefined) { const w = (Array.isArray(raw.words) ? raw.words : String(raw.words || "").split(/[,·\n]/)).map((x) => String(x).trim().slice(0, 40)).filter(Boolean).slice(0, 12); if (w.length) t.words = w; else delete t.words; }
+  return t;
+}
+const TEXTS_SCHEMA = { type: "object", description: "Textos da marca que preenchem os elementos gráficos (etiquetas, lockups, códigos, diagramas). Só dados reais do produto/projeto: name (nome), short (sigla/monograma, 2–4 letras), tagline (slogan/descritor), product (produto, coleção ou peça), edition (versão/série, ex. V3.0), year, place (cidade, país), coords (coordenadas), code (SKU/lote/código), site, handle (@), author (estúdio/designer), date, words (3–4 palavras-chave em ordem, viram as etapas dos diagramas). \"\" apaga um campo.",
+  properties: { ...Object.fromEntries(TEXT_KEYS.map((k) => [k, { type: "string" }])), words: { type: "array", items: { type: "string" } } } };
+
 function cleanIdentity(raw = {}, base = {}) {
   const id = { ...base };
   if (Array.isArray(raw.palette)) id.palette = raw.palette.filter((c) => c && HEX.test(c.hex)).slice(0, 12).map((c) => ({ hex: c.hex, ...(c.name ? { name: String(c.name).slice(0, 40) } : {}), ...(ROLES.includes(c.role) ? { role: c.role } : {}) }));
@@ -153,6 +166,7 @@ function cleanIdentity(raw = {}, base = {}) {
   for (const k of ["mood", "notes"]) if (raw[k] != null) id[k] = String(raw[k]).slice(0, 2000) || undefined;
   if (raw.board_id != null) id.board = raw.board_id || undefined;
   if (raw.apply != null) id.apply = !!raw.apply;
+  if (raw.texts) id.texts = cleanTexts(raw.texts, base.texts);
   return id;
 }
 /* o que a identidade muda no visual (igual a lookFromIdentity no app): destaque e tema */
@@ -234,15 +248,16 @@ export const LIVE_TOOLS = [
     logos: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) }, references: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) }, images: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) },
     rules: S({ do: { type: "array", items: { type: "string" } }, dont: { type: "array", items: { type: "string" } } }),
     slides: S({ bg: { type: "string", description: "Fundo padrão: wash:<ember|amber|crimson|dusk|ocean|midnight|teal|mist|gold>, plain:<papel|tinta|grade|coluna|sabado|brasa>, loop:<id YouTube> ou URL de imagem" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] }, song_bgs: { type: "array", description: "Fundos das músicas, em rotação (cada música pega o próximo): [{ lyrics: URL do fundo da letra, cover: URL da capa }]", items: S({ lyrics: { type: "string" }, cover: { type: "string" } }) } }),
-    board_id: { type: "string", description: "Board com o moodboard/mapa da marca" }, links: { type: "object" }, notes: { type: "string" } }) },
+    board_id: { type: "string", description: "Board com o moodboard/mapa da marca" }, links: { type: "object" }, notes: { type: "string" },
+    texts: TEXTS_SCHEMA }) },
   { name: "apply_brand", description: "Aplica um brand kit: em decks/músicas (deck_id, deck_ids ou uma pasta de músicas inteira com folder) grava a identidade (cores, fontes, referências) e, com restyle (padrão), o fundo/fonte/tom do kit em todos os slides; num programa (program_id) liga o kit e põe o fundo/fonte do kit nos itens que não são música nem vídeo.", inputSchema: S({ brand_id: { type: "string" }, name: { type: "string" }, deck_id: { type: "string" }, deck_ids: { type: "array", items: { type: "string" } }, folder: { type: "string" }, program_id: { type: "string" }, restyle: { type: "boolean" } }) },
   { name: "list_decks", description: "Lista os decks e músicas do XLIDE (id, título, línguas, nº de slides, pasta, tom). Filtros: texto no título, tipo (deck ou song) e pasta de músicas (folder, ex. \"Cafofo\"). Devolve também as pastas que existem.", inputSchema: S({ query: { type: "string" }, kind: { type: "string", enum: ["deck", "song"] }, folder: { type: "string" } }) },
   { name: "retime_song", description: "Acerta os tempos da letra de uma música que já existe, para os slides seguirem a música ao dar play (mesmo id, pasta e visual). Usa o vídeo da música ou outro youtube_url (o áudio que vai tocar passa a ser esse). offset (segundos, + atrasa, − adianta) corrige um deslocamento fixo.", inputSchema: S({ deck_id: { type: "string" }, youtube_url: { type: "string" }, offset: { type: "number" } }, ["deck_id"]) },
   { name: "update_song", description: "Ajusta uma música já criada: pasta (folder, Biblioteca → Músicas; \"\" tira da pasta), tom (key, ex. \"C\", \"A\"), notas para a banda (notes, ex. \"Am · G · F\"), título, o look da letra em todos os slides (bg, font, tone) e o ajuste do fundo (brightness, saturation, contrast: 1 = original, ex. 0.6 = mais escuro, saturation 0 = preto e branco; blur em px).", inputSchema: S({ deck_id: { type: "string" }, brightness: { type: "number" }, saturation: { type: "number" }, contrast: { type: "number" }, blur: { type: "number" }, folder: { type: "string" }, key: { type: "string" }, notes: { type: "string" }, title: { type: "string" }, bg: { type: "string" }, font: { type: "string", description: "Fonte: grotesk, serif, condensed, mono (as 4 da casa) ou o nome de QUALQUER família do catálogo (Google Fonts, Fontshare, Fontsource, ~2100) ou importada pela equipe, ex. \"Lexend\". Use search_fonts para achar." }, tone: { type: "string", enum: ["dark", "light"] } }, ["deck_id"]) },
   { name: "get_deck", description: "Lê um deck: cada slide com posição, id, layout e textos na língua pedida.", inputSchema: S({ deck_id: { type: "string" }, lang: { type: "string", enum: LANGS } }, ["deck_id"]) },
-  { name: "create_deck", description: "Cria um deck inteiro em uma chamada (título, línguas e todos os slides). Textos na língua `lang`; depois use add_translations para as outras. Pode já levar a identidade (mesmos campos de set_deck_identity).", inputSchema: S({ brand_id: { type: "string", description: "Brand kit (id ou nome, ex. Cafofo): aplica cores, fontes e o visual padrão dos slides. Veja list_brands." }, title: { type: "string" }, lang: { type: "string", enum: LANGS }, languages: { type: "array", items: { type: "string", enum: LANGS } }, slides: { type: "array", items: S(slideProps) }, identity: { type: "object", description: "palette, fonts, references, mood, notes, board_id" }, entry: { type: ["object", "string"], description: "Animação de entrada dos itens em todos os slides: { style: none|fade|side|top|drop|reveal, seq (um de cada vez, padrão true), speed fast|normal|slow }" } }, ["title", "slides"]) },
+  { name: "create_deck", description: "Cria um deck inteiro em uma chamada (título, línguas e todos os slides). Textos na língua `lang`; depois use add_translations para as outras. Pode já levar a identidade (mesmos campos de set_deck_identity).", inputSchema: S({ brand_id: { type: "string", description: "Brand kit (id ou nome, ex. Cafofo): aplica cores, fontes e o visual padrão dos slides. Veja list_brands." }, title: { type: "string" }, lang: { type: "string", enum: LANGS }, languages: { type: "array", items: { type: "string", enum: LANGS } }, slides: { type: "array", items: S(slideProps) }, identity: { type: "object", description: "palette, fonts, references, mood, notes, board_id, texts (textos da marca: name, short, tagline, product, edition, year, place, coords, code, site, handle, author, date, words)" }, entry: { type: ["object", "string"], description: "Animação de entrada dos itens em todos os slides: { style: none|fade|side|top|drop|reveal, seq (um de cada vez, padrão true), speed fast|normal|slow }" } }, ["title", "slides"]) },
   { name: "get_deck_identity", description: "Lê a identidade de um deck (cores, tipografia, referências, tom, regras), o board ligado (mapa mental + moodboard) e os pedidos abertos para a IA. Leia antes de criar ou melhorar slides do deck.", inputSchema: S({ deck_id: { type: "string" } }, ["deck_id"]) },
-  { name: "set_deck_identity", description: "Grava a identidade do deck (só os campos enviados): palette [{hex, name, role: primary|background|text|accent|support}], fonts {heading, body} (Google Fonts/Fontshare), references [{url, note}], mood, notes, board_id, apply. Com apply (padrão), a cor principal vira o destaque e as fontes valem nos slides.", inputSchema: S({ deck_id: { type: "string" }, palette: { type: "array", items: S({ hex: { type: "string" }, name: { type: "string" }, role: { type: "string", enum: ROLES } }, ["hex"]) }, fonts: S({ heading: { type: "string" }, body: { type: "string" } }), references: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) }, mood: { type: "string" }, notes: { type: "string" }, board_id: { type: "string" }, apply: { type: "boolean" } }, ["deck_id"]) },
+  { name: "set_deck_identity", description: "Grava a identidade do deck (só os campos enviados): palette [{hex, name, role: primary|background|text|accent|support}], fonts {heading, body} (Google Fonts/Fontshare), references [{url, note}], mood, notes, board_id, apply, texts (textos da marca/produto para os elementos gráficos; valem por cima dos do brand kit). Com apply (padrão), a cor principal vira o destaque e as fontes valem nos slides.", inputSchema: S({ deck_id: { type: "string" }, palette: { type: "array", items: S({ hex: { type: "string" }, name: { type: "string" }, role: { type: "string", enum: ROLES } }, ["hex"]) }, fonts: S({ heading: { type: "string" }, body: { type: "string" } }), references: { type: "array", items: S({ url: { type: "string" }, note: { type: "string" } }, ["url"]) }, mood: { type: "string" }, notes: { type: "string" }, board_id: { type: "string" }, apply: { type: "boolean" }, texts: TEXTS_SCHEMA }, ["deck_id"]) },
   { name: "list_ai_requests", description: "Pedidos abertos para a IA feitos no editor (deck inteiro ou um slide), com o texto do pedido. Sem deck_id, lista de todos os decks.", inputSchema: S({ deck_id: { type: "string" }, include_done: { type: "boolean" } }) },
   { name: "resolve_ai_request", description: "Marca um pedido como feito (deck ou slide) com um resumo curto do que foi feito.", inputSchema: S({ deck_id: { type: "string" }, slide: { type: ["string", "number"], description: "Id ou posição; sem ele, o pedido do deck." }, summary: { type: "string" } }, ["deck_id"]) },
   { name: "add_slides", description: "Acrescenta slides a um deck (no fim ou depois da posição `after`).", inputSchema: S({ deck_id: { type: "string" }, lang: { type: "string", enum: LANGS }, after: { type: "number" }, slides: { type: "array", items: S(slideProps) } }, ["deck_id", "slides"]) },
@@ -312,9 +327,16 @@ export async function callLiveTool(name, a = {}, origin = "") {
       for (const k of ["logos", "references", "images"]) if (a[k]) doc[k] = a[k].filter((x) => x && /^https?:\/\//.test(x.url || ""));
       if (a.rules) doc.rules = { ...(doc.rules || {}), ...a.rules };
       if (a.slides) doc.slides = { ...(doc.slides || {}), ...a.slides };
+      if (a.texts) doc.texts = cleanTexts(a.texts, doc.texts);
       const id = row?.id || rid("br_"), name = a.name || row?.title || "Brand kit";
       await upsert("xlide_brands", { id, title: name, doc, ...(row ? {} : { source: "mcp" }) });
-      return { ...brandOut({ id, title: name, doc }), link: `${origin || ""}/v2/marcas.html?b=${id}` };
+      // textos da marca valem já nos decks ligados a este kit (os elementos gráficos se atualizam)
+      const synced = [];
+      if (a.texts && row) {
+        const used = await rest(`xlide_decks?select=doc&doc->>brand_id=eq.${enc(id)}&limit=100`).catch(() => []);
+        for (const { doc: d } of used) { if (!d) continue; d.identity = { ...(d.identity || {}), kitTexts: doc.texts }; await saveDeck(d); synced.push(d.id); }
+      }
+      return { ...brandOut({ id, title: name, doc }), ...(synced.length ? { texts_synced_decks: synced } : {}), link: `${origin || ""}/v2/marcas.html?b=${id}` };
     }
     case "apply_brand": {
       const r = await findBrand(a.brand_id || a.name), b = { id: r.id, name: r.title, ...r.doc };
@@ -403,7 +425,10 @@ export async function callLiveTool(name, a = {}, origin = "") {
     }
     case "get_deck_identity": {
       const d = await loadDeck(a.deck_id);
-      return { ...deckSummary(d), identity: d.identity || null, accent: d.accent || null, template: d.template || "editorial", theme: d.theme || null, board: await boardBrief(d.identity && d.identity.board),
+      const bt = { ...((d.identity && d.identity.kitTexts) || {}), ...((d.identity && d.identity.texts) || {}) };
+      return { ...deckSummary(d), identity: d.identity || null, brand_texts: bt,
+        ...(Object.keys(bt).length ? {} : { brand_texts_hint: "Sem textos da marca: preencha texts (set_deck_identity ou save_brand do kit) para os elementos gráficos saírem com nome, ano, versão, local e código do produto." }),
+        accent: d.accent || null, template: d.template || "editorial", theme: d.theme || null, board: await boardBrief(d.identity && d.identity.board),
         requests: [...(d.ai ? [{ scope: "deck", ...d.ai }] : []), ...d.slides.map((s, i) => (s.ai ? { scope: "slide", n: i + 1, slide_id: s.id, layout: s.layout, ...s.ai } : null)).filter(Boolean)],
         guide: d.identity ? IDENTITY_GUIDE : "Este deck ainda não tem identidade. Proponha uma (set_deck_identity) a partir do pedido e das referências antes de montar os slides." };
     }
@@ -662,7 +687,7 @@ function adminOnly() {
 
 export const LIVE_INSTRUCTIONS =
   " Você é o especialista do XLIDE: designer de decks, criador de programas de culto e guia de todas as rotas. Antes da primeira tarefa, chame read_skill uma vez e siga a skill (regras de design, fluxo do programa, rotas). " +
-  "Brand kits: quando a pessoa citar um ministério, evento ou série (ex. Cafofo), chame list_brands e get_brand ANTES de criar, e passe brand_id em create_deck / create_song / create_program (ou apply_brand depois) para cores, fontes e fundo dos slides saírem iguais em tudo. Novo kit: save_brand (só com dados reais). " +
+  "Brand kits: quando a pessoa citar um ministério, evento ou série (ex. Cafofo), chame list_brands e get_brand ANTES de criar, e passe brand_id em create_deck / create_song / create_program (ou apply_brand depois) para cores, fontes e fundo dos slides saírem iguais em tudo. Novo kit: save_brand (só com dados reais). Ao criar ou atualizar um kit ou a identidade de um deck, preencha também texts (nome, sigla, slogan, produto, versão, ano, local, código, @, autor, palavras-chave): os elementos gráficos (etiquetas, lockups, códigos, diagramas) usam esses textos sozinhos. " +
   "XLIDE: também cria e edita decks e slides (create_deck com todos os slides de uma vez; update_slide para cada slide; textos por língua pt/en/nl); slides de canvas (layout art): get_slide lê os elementos com id e edit_canvas muda/acrescenta/apaga só os que precisar (linhas: line_width = espessura); animação de entrada dos itens com set_animation (deck inteiro ou slides); no celular e no tablet o canvas vira um pôster de uma tela só (as fotos encolhem para o texto caber), então mantenha os textos essenciais e curtos, " +
   "com identidade por deck: antes de montar ou melhorar slides, leia get_deck_identity (cores, tipografia, referências, tom e o board ligado) e siga-a; pedidos feitos no editor aparecem em list_ai_requests e se fecham com resolve_ai_request; para definir a identidade use set_deck_identity. " +
   "replica para outras línguas (missing_translations → traduza → add_translations), monta programas do culto (create_program com todos os itens; add_program_items, update_program_item, move_program_item, set_program_status, duplicate_program) " +

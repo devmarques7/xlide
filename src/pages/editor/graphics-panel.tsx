@@ -7,6 +7,7 @@ import { CANVAS_H, CANVAS_W } from "@/slides/canvas";
 import { loadFont } from "@/slides/fonts";
 import { GRAPHIC_STYLES, GRAPHICS, graphicName, graphicSize, type Graphic, type GraphicStyle } from "@/slides/graphics";
 import { INSERT_EVENT } from "./canvas-editor";
+import { fillBrandText, type BrandTextCtx } from "@/slides/brand-text";
 
 export const INKS = ["#FFFFFF", "#111111", "#FF4D1F", "#2B4FD8", "#F2C230", "#E5322D"];
 /** Light ink sits on a dark paper, dark ink on an off-white one. */
@@ -65,16 +66,16 @@ export function InkPicker({ ink, setInk }: { ink: string; setInk: (c: string) =>
 }
 
 /** One graphic drawn in `ink` on its paper. */
-export function GraphicArt({ g, ink, paper, className }: { g: Graphic; ink: string; paper: string; className?: string }) {
+export function GraphicArt({ g, ink, paper, className, brand }: { g: Graphic; ink: string; paper: string; className?: string; brand?: BrandTextCtx }) {
   return (
     <div className={cn("grid place-items-center", className)} style={{ background: paper, color: ink, ["--xg-bg" as string]: paper } as CSSProperties}>
-      <div className="h-[64%] w-[76%]" dangerouslySetInnerHTML={{ __html: g.svg }} />
+      <div className="h-[64%] w-[76%]" dangerouslySetInnerHTML={{ __html: fillBrandText(g.svg, brand) }} />
     </div>
   );
 }
 
 /** Editor tab: the whole library, click to place on the open canvas slide. */
-export function GraphicsPanel({ canvasOpen }: { canvasOpen: boolean }) {
+export function GraphicsPanel({ canvasOpen, brand }: { canvasOpen: boolean; brand?: BrandTextCtx }) {
   const { t } = usePrefs();
   useGraphicFonts();
   const { locale, style, setStyle, q, setQ, list } = useGraphicFilter();
@@ -91,6 +92,7 @@ export function GraphicsPanel({ canvasOpen }: { canvasOpen: boolean }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{canvasOpen ? t("gfx.hint") : t("assets.openCanvas")}</p>
+      <p className="text-xs text-muted-foreground">{brand?.texts && Object.keys(brand.texts).some((k) => brand.texts?.[k as keyof typeof brand.texts]) ? t("gfx.brandOn") : t("gfx.brandOff")}</p>
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("gfx.search")} aria-label={t("gfx.search")} />
       <StyleChips style={style} setStyle={setStyle} locale={locale} />
       <InkPicker ink={ink} setInk={setInk} />
@@ -98,7 +100,7 @@ export function GraphicsPanel({ canvasOpen }: { canvasOpen: boolean }) {
         <div className="grid grid-cols-2 gap-2">
           {list.map((g) => (
             <button key={g.id} type="button" onClick={() => insert(g)} title={graphicName(g, locale)} className="group border border-border text-left hover:border-foreground">
-              <GraphicArt g={g} ink={ink} paper={paper} className="h-28 overflow-hidden" />
+              <GraphicArt g={g} ink={ink} paper={paper} brand={brand} className="h-28 overflow-hidden" />
               <span className="label-xs block truncate px-2 py-1.5 text-muted-foreground group-hover:text-foreground">{graphicName(g, locale)}</span>
             </button>
           ))}

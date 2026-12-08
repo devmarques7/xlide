@@ -225,6 +225,35 @@ export interface BrandTheme {
 /** Identidade do deck, definida antes de montar os slides: cores, tipografia, referências e tom.
  *  Com `apply` (padrão), a cor principal vira o destaque e as fontes valem em todos os slides.
  *  O MCP lê tudo (get_deck_identity) para construir slides coerentes. */
+/** Textos da marca/produto que preenchem os elementos gráficos (nome, ano, versão, local…). */
+export interface BrandTexts {
+  /** Nome da marca ou do produto (ex. UZURII). */
+  name?: string;
+  /** Sigla ou monograma (ex. UZR); sem ela, sai das iniciais do nome. */
+  short?: string;
+  /** Slogan ou descritor curto (ex. Brand kit, The luxury of after). */
+  tagline?: string;
+  /** Produto, coleção ou peça (ex. Recovery slide). */
+  product?: string;
+  /** Versão, edição ou série (ex. V3.0, SET_01). */
+  edition?: string;
+  year?: string;
+  /** Cidade/país (ex. Rotterdam, NL). */
+  place?: string;
+  /** Coordenadas (ex. 51.9244° N / 4.4777° E). */
+  coords?: string;
+  /** Código, SKU, lote ou número (ex. UZ-0027). */
+  code?: string;
+  site?: string;
+  /** @ das redes. */
+  handle?: string;
+  /** Quem assina (estúdio, designer). */
+  author?: string;
+  date?: string;
+  /** Palavras-chave em ordem (ex. MOVER, RECUPERAR, REPETIR): viram as etapas/itens dos diagramas. */
+  words?: string[];
+}
+
 export interface DeckIdentity {
   palette?: { hex: string; name?: string; role?: "primary" | "background" | "text" | "accent" | "support" }[];
   /** heading = títulos, body = texto, accent = destaque (ex.: serifada itálica). Textos do canvas ligados a um papel (fontRole) trocam junto. */
@@ -236,6 +265,10 @@ export interface DeckIdentity {
   notes?: string;
   /** Board (mapa mental + moodboard) que organiza a identidade. */
   board?: string;
+  /** Textos da marca usados nos elementos gráficos (do deck; valem por cima dos do kit). */
+  texts?: BrandTexts;
+  /** Textos do brand kit ligado (copiados pelo MCP ao aplicar/atualizar o kit). */
+  kitTexts?: BrandTexts;
   apply?: boolean;
 }
 

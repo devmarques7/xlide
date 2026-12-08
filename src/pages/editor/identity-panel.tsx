@@ -11,6 +11,7 @@ import { usePrefs } from "@/lib/prefs";
 import { tx, type AiRequest, type DeckIdentity, type Presentation, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { loadFont } from "@/slides/fonts";
+import { BRAND_TEXT_KEYS } from "@/slides/brand-text";
 
 type Color = NonNullable<DeckIdentity["palette"]>[number];
 type Role = NonNullable<Color["role"]>;
@@ -239,6 +240,42 @@ export function IdentityPanel({ deck, slide, onChange, onSlide }: { deck: Presen
           onBlur={(e) => set({ notes: e.target.value.trim() || undefined })}
           className="w-full border border-border bg-background p-2 text-sm outline-none focus:border-foreground"
         />
+      </section>
+
+      <Separator />
+      <section className="flex flex-col gap-2">
+        <Label>{t("id.texts")}</Label>
+        <p className="text-xs text-muted-foreground">{t("id.textsHint")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {BRAND_TEXT_KEYS.map((k) => (
+            <label key={k} className="flex flex-col gap-1">
+              <span className="label-xs text-muted-foreground">{t(`id.t.${k}` as TKey)}</span>
+              <Input
+                defaultValue={id.texts?.[k] ?? ""}
+                key={k + (id.texts?.[k] ?? "")}
+                placeholder={id.kitTexts?.[k] ?? ""}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v === (id.texts?.[k] ?? "")) return;
+                  const next = { ...id.texts, [k]: v || undefined };
+                  set({ texts: next });
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <label className="flex flex-col gap-1">
+          <span className="label-xs text-muted-foreground">{t("id.t.words")}</span>
+          <Input
+            defaultValue={(id.texts?.words ?? []).join(", ")}
+            key={"w" + (id.texts?.words ?? []).join(",")}
+            placeholder={(id.kitTexts?.words ?? []).join(", ")}
+            onBlur={(e) => {
+              const w = e.target.value.split(/[,·\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
+              set({ texts: { ...id.texts, words: w.length ? w : undefined } });
+            }}
+          />
+        </label>
       </section>
 
       <Separator />

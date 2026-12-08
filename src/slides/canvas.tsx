@@ -1,3 +1,5 @@
+import { fillBrandText } from "./brand-text";
+import { useLook } from "./look";
 import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
 import { CanvasFlow } from "./flow";
@@ -305,6 +307,7 @@ function CanvasEmbed({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
 /** One element's content (without the positioning box). */
 export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Locale; fallback?: Locale; editing?: ReactNode }) {
   const mode = useContext(VideoModeCtx);
+  const { brand } = useLook();
   if (el.kind === "text") return editing ? <>{editing}</> : <div style={textStyle(el)}>{richText(tx(el.text, lang, fallback), el.stroke)}</div>;
   if (el.kind === "image")
     return el.src || el.video || el.embed ? (
@@ -323,10 +326,10 @@ export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Lo
   if (el.kind === "html" && el.k && Math.abs(el.k - 1) > 0.001)
     return (
       <div style={{ position: "absolute", left: 0, top: 0, width: el.w / el.k, height: el.h / el.k, transform: `scale(${el.k})`, transformOrigin: "0 0" }}>
-        <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />
+        <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(fillBrandText(el.html ?? "", brand)) }} />
       </div>
     );
-  if (el.kind === "html") return <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(el.html ?? "") }} />;
+  if (el.kind === "html") return <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(fillBrandText(el.html ?? "", brand)) }} />;
   return null;
 }
 
