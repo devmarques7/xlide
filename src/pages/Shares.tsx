@@ -146,7 +146,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
   const [client, setClient] = useState(initial?.client ?? "");
   // foto da capa do link: num canto ou no fundo todo (escolhida entre as fotos dos decks ou enviada)
   const [coverImage, setCoverImage] = useState<string>(initial?.cover_image ?? "");
-  const [coverMode, setCoverMode] = useState<"corner" | "full">(initial?.cover_mode === "full" ? "full" : "corner");
+  const [coverMode, setCoverMode] = useState<"corner" | "side" | "full">(initial?.cover_mode === "full" || initial?.cover_mode === "side" ? initial.cover_mode : "corner");
   const [uploading, setUploading] = useState(false);
   const coverFile = useRef<HTMLInputElement>(null);
   const [boardId, setBoardId] = useState<string>(initial?.board_id ?? boardHint ?? "");
@@ -261,7 +261,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
           </Field>
           <Field label={t("share.code")}>
             <Toggle on={useCode} set={setUseCode}>{t("shares.codeOn")}</Toggle>
-            {useCode && <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="mt-2 w-40 font-mono tracking-[0.25em]" />}
+            {useCode && <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="1234" maxLength={12} className="mt-2 w-40 font-mono tracking-[0.25em]" />}
           </Field>
           <Field label={t("shares.emails")}>
             <Textarea rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder={t("shares.emailsPh")} />
@@ -310,9 +310,9 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
               <p className="label-xs text-muted-foreground">{t("shares.coverImage")}</p>
               {coverImage && (
                 <div className="ml-auto flex border border-border p-0.5">
-                  {(["corner", "full"] as const).map((m) => (
+                  {(["side", "corner", "full"] as const).map((m) => (
                     <button key={m} type="button" onClick={() => setCoverMode(m)} className={cn("h-8 px-2.5 text-xs", coverMode === m ? "bg-foreground text-background" : "text-muted-foreground")}>
-                      {t(m === "corner" ? "shares.coverCorner" : "shares.coverFull")}
+                      {t(m === "corner" ? "shares.coverCorner" : m === "side" ? "shares.coverSide" : "shares.coverFull")}
                     </button>
                   ))}
                 </div>

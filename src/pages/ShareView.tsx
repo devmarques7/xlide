@@ -5,7 +5,7 @@ import { ArrowDownToLine, Maximize2, RotateCw, ChevronLeft, ChevronRight, Layout
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/input";
 import { LangSwitch } from "@/components/lang-switch";
 import { ShareCover } from "@/components/share-cover";
 import { LogoGlyph } from "@/components/logo";
@@ -27,7 +27,7 @@ import type { TKey } from "@/lib/i18n";
    Tudo que ele faz vai para os insights do dono (/shares/<id>). */
 
 type Perm = "view" | "comment" | "edit";
-interface Meta { id: string; title: string; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
+interface Meta { id: string; title: string; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; code_len?: number; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
   share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: Locale | null; tour?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
@@ -62,6 +62,17 @@ export default function ShareView() {
   const [session, setSession] = useState<boolean | null>(null);
   const [code, setCode] = useState(() => ss.get(codeKey) ?? params.get("code") ?? "");
   const [codeErr, setCodeErr] = useState(false);
+  // entrada em duas etapas: 1) o código (caixas), 2) o e-mail (Google)
+  const [codeOk, setCodeOk] = useState(() => !!ss.get(codeKey));
+  const [checking, setChecking] = useState(false);
+  const checkCode = async (c: string) => {
+    setChecking(true); setCodeErr(false);
+    const r = await call({ op: "check", id, code: c });
+    setChecking(false);
+    if (r.ok) { setCode(c); ss.set(codeKey, c); setCodeOk(true); tried.current = false; }
+    else if (r.data.error === "code") { setCodeErr(true); setCode(""); }
+    else setErr(t("share.error"));
+  };
   const [denied, setDenied] = useState<string | null>(null);
   const [data, setData] = useState<Opened | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,10 +107,10 @@ export default function ShareView() {
   const tried = useRef(false);
   useEffect(() => {
     if (!session || !meta || meta === "missing" || meta.state !== "active" || tried.current) return;
-    if (meta.needs_code && !code) return;
+    if (meta.needs_code && (!code || !codeOk)) return;
     tried.current = true;
     void open();
-  }, [session, meta, code, open]);
+  }, [session, meta, code, codeOk, open]);
 
   const google = async () => {
     if (meta && meta !== "missing" && meta.needs_code && !code.trim()) return setCodeErr(true);
@@ -147,7 +158,7 @@ export default function ShareView() {
         ) : (
           <>
             <p style={mono} className="text-muted-foreground">{m.client ? t("share.forClient", { client: m.client }) : t("share.kicker")}</p>
-            <h1 className="display mt-3 text-[clamp(2rem,6vw,3rem)] leading-[0.95]">{m.title}</h1>
+            <h1 className="display mt-3 text-[clamp(2rem,6vw,3rem)] leading-[0.95] [overflow-wrap:anywhere]">{m.title}</h1>
             <div className="mt-8 border-t border-border pt-4">
               <p style={mono} className="text-muted-foreground">{t("share.includes")}</p>
               <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
@@ -161,29 +172,91 @@ export default function ShareView() {
               </p>
             </div>
             {m.needs_code && (
-              <div className="mt-6">
-                <label className="text-xs text-muted-foreground" htmlFor="code">{t("share.code")}</label>
-                <Input id="code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => { setCode(e.target.value); setCodeErr(false); tried.current = false; }} className="mt-1 h-11 font-mono tracking-[0.3em]" />
-                {codeErr && <p className="mt-1 text-xs text-destructive">{t("share.codeWrong")}</p>}
-              </div>
+              <p style={mono} className="mt-8 flex items-center gap-3 text-muted-foreground">
+                <span className={cn(!codeOk && "text-foreground")}>01 · {t("share.stepCode")}</span>
+                <span aria-hidden className="h-px w-6 bg-border" />
+                <span className={cn(codeOk && "text-foreground")}>02 · {t("share.stepEmail")}</span>
+              </p>
             )}
-            {session ? (
+            {m.needs_code && !codeOk ? (
+              <div className="mt-4">
+                <p className="text-sm">{t("share.codeAsk")}</p>
+                <CodeBoxes
+                  n={m.code_len || 4}
+                  busy={checking}
+                  error={codeErr}
+                  onChange={() => setCodeErr(false)}
+                  onDone={(c) => void checkCode(c)}
+                />
+                <p className={cn("mt-2 h-4 text-xs", codeErr ? "text-destructive" : "text-muted-foreground")}>
+                  {codeErr ? t("share.codeWrong") : checking ? <Loader2 className="size-3.5 animate-spin" /> : t("share.codeHint")}
+                </p>
+              </div>
+            ) : session ? (
               <Button className="mt-6 h-11 w-full" disabled={busy} onClick={() => void open()}>
                 {busy ? <Loader2 className="animate-spin" /> : null} {t("share.kicker")} →
               </Button>
             ) : (
-              <>
-                <Button className="mt-6 h-11 w-full" disabled={busy} onClick={() => void google()}>
+              <div className="mt-4">
+                {m.needs_code && <p className="text-sm">{t(m.restricted ? "share.emailAskInvited" : "share.emailAsk")}</p>}
+                <Button className="mt-4 h-11 w-full" disabled={busy} onClick={() => void google()}>
                   {busy ? <Loader2 className="animate-spin" /> : <GoogleMark />} {t("share.google")}
                 </Button>
                 <p className="mt-3 text-xs text-muted-foreground">{t("share.loginWhy")}</p>
-              </>
+                {m.needs_code && (
+                  <button type="button" className="mt-4 text-xs text-muted-foreground underline underline-offset-4" onClick={() => { setCodeOk(false); setCode(""); ss.set(codeKey, null); }}>
+                    ← {t("share.codeBack")}
+                  </button>
+                )}
+              </div>
             )}
             {err && <p className="mt-3 text-xs text-destructive">{err}</p>}
           </>
         )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** O código em caixas: uma por dígito, avança sozinho, apaga para trás e aceita colar o código inteiro. */
+function CodeBoxes({ n, busy, error, onChange, onDone }: { n: number; busy: boolean; error: boolean; onChange: () => void; onDone: (code: string) => void }) {
+  const [v, setV] = useState<string[]>(() => Array(n).fill(""));
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  useEffect(() => { refs.current[0]?.focus(); }, []);
+  // código errado: limpa e volta para a primeira caixa
+  useEffect(() => { if (error) { setV(Array(n).fill("")); refs.current[0]?.focus(); } }, [error, n]);
+  const put = (i: number, digits: string) => {
+    const next = [...v];
+    let k = i;
+    for (const d of digits.replace(/\D/g, "")) { if (k >= n) break; next[k++] = d; }
+    setV(next); onChange();
+    if (next.every(Boolean)) { refs.current[Math.min(k, n) - 1]?.blur(); onDone(next.join("")); }
+    else refs.current[Math.min(k, n - 1)]?.focus();
+  };
+  return (
+    <div className={cn("mt-3 flex gap-2", error && "animate-[xlide-shake_0.3s]")} onPaste={(e) => { e.preventDefault(); put(0, e.clipboardData.getData("text")); }}>
+      <style>{`@keyframes xlide-shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}`}</style>
+      {v.map((d, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el; }}
+          value={d}
+          disabled={busy}
+          inputMode="numeric"
+          autoComplete={i === 0 ? "one-time-code" : "off"}
+          aria-label={`${i + 1}`}
+          maxLength={n}
+          onChange={(e) => { const x = e.target.value.replace(/\D/g, ""); if (x) put(i, d && x.length === 2 ? x.slice(-1) : x); else { const nx = [...v]; nx[i] = ""; setV(nx); } }}
+          onKeyDown={(e) => {
+            if (e.key === "Backspace" && !v[i] && i > 0) { const nx = [...v]; nx[i - 1] = ""; setV(nx); refs.current[i - 1]?.focus(); e.preventDefault(); }
+            if (e.key === "ArrowLeft" && i > 0) refs.current[i - 1]?.focus();
+            if (e.key === "ArrowRight" && i < n - 1) refs.current[i + 1]?.focus();
+          }}
+          onFocus={(e) => e.target.select()}
+          className={cn("h-16 w-14 border bg-transparent text-center font-mono text-3xl outline-none transition-colors focus:border-foreground", error ? "border-destructive" : d ? "border-foreground" : "border-border")}
+        />
+      ))}
     </div>
   );
 }

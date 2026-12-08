@@ -33,8 +33,9 @@ export const COVER_LABELS = {
 };
 
 /**
- * @param {{ title: string, client?: string|null, parts?: { deck?: boolean, map?: boolean, mood?: boolean }, until?: string|null, lang?: "pt"|"en"|"nl", font?: string, image?: string|null, mode?: "corner"|"full" }} o
- * image = URL (navegador) ou data URI (servidor); mode corner = foto à direita, full = foto no fundo todo
+ * @param {{ title: string, client?: string|null, parts?: { deck?: boolean, map?: boolean, mood?: boolean }, until?: string|null, lang?: "pt"|"en"|"nl", font?: string, image?: string|null, mode?: "corner"|"side"|"full" }} o
+ * image = URL (navegador) ou data URI (servidor); mode corner = foto à direita, side = foto na coluna esquerda inteira
+ * (como a entrada do XLIDE), full = foto no fundo todo
  * until = data já formatada (ex. "21 dez 2026")
  */
 export function coverSvg(o) {
@@ -44,11 +45,15 @@ export function coverSvg(o) {
   const ink = "#f2efe8", dim = "#8d8a83", bg = "#0f0f0e", red = "#e5322d";
   const title = String(o.title || "").trim() || "XLIDE";
   const img = o.image ? String(o.image) : "";
-  const corner = !!img && o.mode !== "full";
   const full = !!img && o.mode === "full";
-  const maxW = corner ? 600 : 1040;
-  const size = corner ? (title.length > 30 ? 56 : title.length > 16 ? 68 : 88) : title.length > 46 ? 64 : title.length > 26 ? 80 : 104;
-  const lines = wrap(title, size, maxW, corner ? 4 : 3);
+  const side = !!img && o.mode === "side";
+  const corner = !!img && !full && !side;
+  // side: a foto ocupa 0–SW de cima a baixo e todo o texto começa depois dela
+  const SW = 470, X = side ? SW + 64 : 80, R = 1120;
+  const narrow = corner || side;
+  const maxW = corner ? 600 : side ? R - X : 1040;
+  const size = narrow ? (title.length > 30 ? 56 : title.length > 16 ? 68 : 88) : title.length > 46 ? 64 : title.length > 26 ? 80 : 104;
+  const lines = wrap(title, size, maxW, narrow ? 4 : 3);
   // título centrado entre o nome do cliente (ou o topo) e a linha de baixo
   const lead = size * 0.98;
   const areaTop = o.client ? 226 : 170, areaBot = 478;
@@ -58,20 +63,26 @@ export function coverSvg(o) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
   <rect width="1200" height="630" fill="${bg}"/>
   ${full ? `<image href="${esc(img)}" x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
-  <rect width="1200" height="630" fill="${bg}" fill-opacity="0.58"/>
+  <rect width="1200" height="630" fill="${bg}" fill-opacity="0.5"/>
+  <rect width="1200" height="630" fill="url(#xlh)"/>
   <rect width="1200" height="630" fill="url(#xlv)"/>` : ""}
+  ${side ? `<image href="${esc(img)}" x="0" y="0" width="${SW}" height="630" preserveAspectRatio="xMidYMid slice"/>` : ""}
   ${corner ? `<image href="${esc(img)}" x="740" y="148" width="380" height="334" preserveAspectRatio="xMidYMid slice"/>` : ""}
-  <defs><linearGradient id="xlv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg}" stop-opacity="0.35"/><stop offset="0.55" stop-color="${bg}" stop-opacity="0"/><stop offset="1" stop-color="${bg}" stop-opacity="0.75"/></linearGradient></defs>
-  <rect x="80" y="74" width="14" height="14" fill="${ink}"/>
-  <text x="108" y="87" font-family="${font}" font-size="18" font-weight="600" letter-spacing="2.4" fill="${ink}">XLIDE</text>
+  <defs><linearGradient id="xlv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg}" stop-opacity="0.35"/><stop offset="0.55" stop-color="${bg}" stop-opacity="0"/><stop offset="1" stop-color="${bg}" stop-opacity="0.75"/></linearGradient>
+  <linearGradient id="xlh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${bg}" stop-opacity="0.8"/><stop offset="0.6" stop-color="${bg}" stop-opacity="0.35"/><stop offset="1" stop-color="${bg}" stop-opacity="0.1"/></linearGradient></defs>
+  <rect x="${X}" y="74" width="14" height="14" fill="${ink}"/>
+  <text x="${X + 28}" y="87" font-family="${font}" font-size="18" font-weight="600" letter-spacing="2.4" fill="${ink}">XLIDE</text>
   <text x="1120" y="87" text-anchor="end" font-family="${font}" font-size="16" letter-spacing="2.2" fill="${dim}">${esc(L.kicker.toUpperCase())}</text>
-  <line x1="80" y1="118" x2="1120" y2="118" stroke="#2c2b29" stroke-width="1.5"/>
-  ${client ? `<rect x="80" y="178" width="10" height="10" fill="${red}"/>
-  <text x="102" y="188" font-family="${font}" font-size="20" font-weight="600" letter-spacing="2.4" fill="${ink}">${esc(`${L.for} ${client}`.toUpperCase())}</text>` : ""}
-  ${lines.map((l, i) => `<text x="76" y="${top + i * lead}" font-family="${font}" font-size="${size}" font-weight="600" letter-spacing="${-size * 0.03}" fill="${ink}">${esc(l)}</text>`).join("\n  ")}
-  <line x1="80" y1="512" x2="1120" y2="512" stroke="#2c2b29" stroke-width="1.5"/>
-  <text x="80" y="556" font-family="${font}" font-size="22" fill="${ink}">${esc(parts.join("  ·  "))}</text>
-  <text x="1120" y="556" text-anchor="end" font-family="${font}" font-size="18" fill="${dim}">${esc(o.until ? `${L.until} ${o.until}` : L.login)}</text>
+  <line x1="${X}" y1="118" x2="1120" y2="118" stroke="#2c2b29" stroke-width="1.5"/>
+  ${client ? `<rect x="${X}" y="178" width="10" height="10" fill="${red}"/>
+  <text x="${X + 22}" y="188" font-family="${font}" font-size="20" font-weight="600" letter-spacing="2.4" fill="${ink}">${esc(`${L.for} ${client}`.toUpperCase())}</text>` : ""}
+  ${lines.map((l, i) => `<text x="${X - 4}" y="${top + i * lead}" font-family="${font}" font-size="${size}" font-weight="600" letter-spacing="${-size * 0.03}" fill="${ink}">${esc(l)}</text>`).join("\n  ")}
+  <line x1="${X}" y1="512" x2="1120" y2="512" stroke="#2c2b29" stroke-width="1.5"/>
+  ${side
+    ? `<text x="${X}" y="552" font-family="${font}" font-size="20" fill="${ink}">${esc(parts.join("  ·  "))}</text>
+  <text x="${X}" y="584" font-family="${font}" font-size="16" fill="${dim}">${esc(o.until ? `${L.until} ${o.until}` : L.login)}</text>`
+    : `<text x="80" y="556" font-family="${font}" font-size="22" fill="${ink}">${esc(parts.join("  ·  "))}</text>
+  <text x="1120" y="556" text-anchor="end" font-family="${font}" font-size="18" fill="${dim}">${esc(o.until ? `${L.until} ${o.until}` : L.login)}</text>`}
 </svg>`;
 }
 

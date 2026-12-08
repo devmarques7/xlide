@@ -11,7 +11,7 @@ import { randomBytes, randomInt } from "node:crypto";
 const enc = encodeURIComponent;
 const PERMS = ["view", "comment", "edit"];
 const rid = (n = 10) => Array.from(randomBytes(n), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
-const code6 = () => String(randomInt(100000, 1000000));
+const code4 = () => String(randomInt(0, 10000)).padStart(4, "0");
 const bodyOf = (req) => (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {});
 const bearer = (req, b) => /^Bearer\s+(.+)$/i.exec(req.headers?.authorization || "")?.[1]?.trim() || b?.auth || "";
 const titleOf = (t) => (typeof t === "string" ? t : t && (t.pt || t["pt-BR"] || t.en || Object.values(t)[0])) || "";
@@ -31,7 +31,7 @@ function fields(a, creating) {
   const row = {};
   if (a.title !== undefined) row.title = String(a.title || "").slice(0, 160);
   if (a.cover_image !== undefined) row.cover_image = /^(https:\/\/|\/)/.test(String(a.cover_image || "")) ? String(a.cover_image).slice(0, 1000) : null;
-  if (a.cover_mode !== undefined) row.cover_mode = a.cover_mode === "full" ? "full" : "corner";
+  if (a.cover_mode !== undefined) row.cover_mode = ["full", "side"].includes(a.cover_mode) ? a.cover_mode : "corner";
   if (a.client !== undefined) row.client = String(a.client || "").trim().slice(0, 80) || null;
   if (a.board_id !== undefined) row.board_id = a.board_id || null;
   if (a.deck_ids !== undefined) row.deck_ids = (Array.isArray(a.deck_ids) ? a.deck_ids : [a.deck_ids]).filter(Boolean).map(String).slice(0, 20);
@@ -41,7 +41,7 @@ function fields(a, creating) {
   if (a.days !== undefined) row.expires_at = daysToDate(a.days);
   else if (a.expires_at !== undefined) row.expires_at = a.expires_at || null;
   else if (creating) row.expires_at = daysToDate(7);
-  if (a.code !== undefined) row.code = a.code === true ? code6() : a.code ? String(a.code).replace(/\s/g, "").slice(0, 12) : null;
+  if (a.code !== undefined) row.code = a.code === true ? code4() : a.code ? String(a.code).replace(/\s/g, "").slice(0, 12) : null;
   if (a.emails !== undefined) row.emails = cleanEmails(a.emails);
   if (a.revoked !== undefined) row.revoked_at = a.revoked ? new Date().toISOString() : null;
   return row;
@@ -203,7 +203,14 @@ async function guestRoute(req, res) {
     const s = await getShare(id);
     const st = shareState(s);
     if (st === "not_found") return res.status(404).json({ state: st });
-    return res.json({ id: s.id, title: s.title, client: s.client || null, cover_image: s.cover_image || null, cover_mode: s.cover_mode || "corner", updated: s.updated_at || s.created_at || null, state: st, needs_code: !!s.code, permission: s.permission, show_deck: s.show_deck && (s.deck_ids || []).length > 0, show_map: !!(s.board_id && s.show_map), show_mood: !!(s.board_id && s.show_mood), expires_at: s.expires_at, restricted: (s.emails || []).length > 0 });
+    return res.json({ id: s.id, title: s.title, client: s.client || null, cover_image: s.cover_image || null, cover_mode: s.cover_mode || "corner", updated: s.updated_at || s.created_at || null, state: st, needs_code: !!s.code, code_len: s.code ? String(s.code).length : 0, permission: s.permission, show_deck: s.show_deck && (s.deck_ids || []).length > 0, show_map: !!(s.board_id && s.show_map), show_mood: !!(s.board_id && s.show_mood), expires_at: s.expires_at, restricted: (s.emails || []).length > 0 });
+  }
+  if (op === "check") {
+    // 1ª etapa da entrada: só confere o código (sem registrar nada)
+    const s = await getShare(id);
+    if (shareState(s) !== "active") return res.status(410).json({ error: shareState(s) });
+    if (s.code && String(b.code || "").replace(/\s/g, "") !== s.code) return res.status(401).json({ error: "code" });
+    return res.json({ ok: true });
   }
   if (op === "intent") {
     const s = await getShare(id);
@@ -309,14 +316,14 @@ const S = (props, required = []) => ({ type: "object", properties: props, requir
 const shareProps = {
   title: { type: "string", description: "Nome que o cliente vê (padrão: título do board)." },
   cover_image: { type: "string", description: "Imagem da capa do link (URL https, ex. uma foto de um slide). \"\" tira." },
-  cover_mode: { type: "string", enum: ["corner", "full"], description: "corner = a foto num canto da capa · full = a foto no fundo todo." },
+  cover_mode: { type: "string", enum: ["corner", "side", "full"], description: "corner = a foto num canto da capa · side = a foto na coluna esquerda inteira (como a entrada do XLIDE) · full = a foto no fundo todo." },
   client: { type: "string", description: "Nome do cliente: aparece na capa do link (prévia no WhatsApp/e-mail) e na página de entrada, como \"Para <cliente>\"." },
   board_id: { type: "string", description: "Board do projeto (mapa mental + moodboard)." },
   deck_ids: { type: "array", items: { type: "string" }, description: "Decks que entram no link (ex. o brand guideline oficial)." },
   show_deck: { type: "boolean" }, show_map: { type: "boolean", description: "Mostrar o mapa mental do board." }, show_mood: { type: "boolean", description: "Mostrar o moodboard do board." },
   permission: { type: "string", enum: PERMS, description: "view = só ver · comment = ver e comentar · edit = editar os decks e o board do link." },
   days: { type: ["number", "string"], description: "Validade em dias (1–365). 0 ou \"never\" = sem prazo. Padrão 7." },
-  code: { type: ["string", "boolean"], description: "Código de acesso: true gera 6 dígitos, texto define o código, \"\" tira o código." },
+  code: { type: ["string", "boolean"], description: "Código de acesso: true gera 4 dígitos, texto define o código, \"\" tira o código." },
   emails: { type: "array", items: { type: "string" }, description: "Só estes e-mails entram (vazio = qualquer pessoa com o link, sempre com login Google)." },
   allow_reshare: { type: "boolean", description: "O cliente pode repassar: ganha um link próprio e quem entra por ele fica registrado como convidado dele." },
   allow_download: { type: "boolean", description: "O cliente pode baixar o PDF dos decks (na língua escolhida) e compartilhar o link pelo celular." },
