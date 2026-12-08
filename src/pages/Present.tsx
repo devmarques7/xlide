@@ -5,6 +5,7 @@ import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { writeParam } from "@/lib/url-state";
 import { LangSwitch } from "@/components/lang-switch";
 import { FontSizeControl } from "@/components/prefs-controls";
 import { CopyField, LanHint, QrBlock, ShareDialog } from "@/components/share-dialog";
@@ -49,6 +50,8 @@ export default function Present() {
   // last position. Opened plainly (e.g. a reload mid-talk): join the live slide.
   const explicitStart = params.has("slide");
   const go = useCallback((i: number) => setIndex(Math.max(0, Math.min(total - 1, i))), [total]);
+  // o slide atual fica na URL (?slide=): atualizar a página continua dele
+  useEffect(() => writeParam("slide", index ? String(index) : null), [index]);
 
   const onMessage = useCallback(
     (m: SyncMessage) => {

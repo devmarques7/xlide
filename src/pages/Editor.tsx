@@ -1,5 +1,6 @@
 import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Sparkles, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
+import { readParam, writeParam } from "@/lib/url-state";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
@@ -82,10 +83,19 @@ export default function Editor() {
 function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: Locale }) {
   const { t } = usePrefs();
   const navigate = useNavigate();
-  const [selected, setSelected] = useState(deck.slides[0]?.id);
+  // ?s=<slide> guarda o slide aberto: atualizar a página volta para ele
+  const [selected, setSelected] = useState(() => {
+    const s = readParam("s");
+    return s && deck.slides.some((x) => x.id === s) ? s : deck.slides[0]?.id;
+  });
+  useEffect(() => writeParam("s", selected && selected !== deck.slides[0]?.id ? selected : null), [selected, deck.slides]);
   const [lang, setLang] = useState<Locale>(initialLang);
   // ?tab=identidade abre direto na identidade (nova apresentação "com o Claude")
-  const [tab, setTab] = useState(() => (new URLSearchParams(location.search).get("tab") === "identidade" ? "identity" : "content"));
+  const [tab, setTab] = useState(() => {
+    const p = readParam("tab");
+    return p === "identidade" ? "identity" : p && ["design", "analysis", "devices", "assets", "motion", "graphics", "json", "deck"].includes(p) ? p : "content";
+  });
+  useEffect(() => writeParam("tab", tab === "content" ? null : tab === "identity" ? "identidade" : tab), [tab]);
   const [shareOpen, setShareOpen] = useState(false);
   // Right panel: closed by default; the tab buttons live in the header and open/close it.
   const [panel, setPanelState] = useState(() => tab === "identity" || localStorage.getItem("xlide.editor.panel") === "1");
@@ -214,7 +224,8 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   // Stage size (zoom) and ← → between slides (canvas slides handle their own keys).
   const [zoom, setZoomRaw] = useState(100);
   // canvas slides: edit the 1920×1080 page (desktop + tablet) or the slide's own phone page
-  const [pageMode, setPageMode] = useState<"desk" | "phone">("desk");
+  const [pageMode, setPageMode] = useState<"desk" | "phone">(() => (readParam("pg") === "phone" ? "phone" : "desk"));
+  useEffect(() => writeParam("pg", pageMode === "phone" ? "phone" : null), [pageMode]);
   const [snapping, setSnapping] = useState(false);
   const toPhone = async () => {
     if (!slide?.canvas) return;

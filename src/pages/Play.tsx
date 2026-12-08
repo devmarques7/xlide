@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { canFullscreen, toggleFullscreen, useFullscreenState, useImmersive } from "@/lib/app-mode";
 import { usePrefs } from "@/lib/prefs";
 import { canFollow, useVoiceFollow } from "@/lib/follow";
+import { readParam, writeParam } from "@/lib/url-state";
 import { isBuiltin, restoreBuiltin, updatePresentation } from "@/lib/store";
 import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -75,7 +76,8 @@ function Player({ deck }: { deck: Presentation }) {
   const [started, setStarted] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => Number(readParam("slide") ?? 0) || 0);
+  useEffect(() => writeParam("slide", index ? String(index) : null), [index]);
   const [recording, setRecording] = useState(false);
   const [showVideo, setShowVideo] = useState(false);
   const [bar, setBar] = useState(true);

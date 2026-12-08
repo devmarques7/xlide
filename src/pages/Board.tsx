@@ -3,6 +3,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { readSession, writeParam, writeSession } from "@/lib/url-state";
 import { toast } from "sonner";
 import { KINDS, layoutBoard, NODE_W, newId, outline } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
@@ -102,7 +103,8 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const [shareOpen, setShareOpen] = useState(false);
   const [follow, setFollow] = useState(!embed);
   const [live, setLive] = useState<Live | null>(null);
-  const [view, setView] = useState<View>({ x: 0, y: 0, z: 1 });
+  // posição e zoom do mapa e do moodboard ficam na sessão: atualizar a página volta ao mesmo enquadramento
+  const [view, setView] = useState<View>(() => readSession<View>(`xlide.board.view.${original.id}`) ?? { x: 0, y: 0, z: 1 });
   const [tool, setTool] = useState<Tool>("select");
   // ?mode=mood abre direto no moodboard (links da Visão geral)
   const [mode, setMode] = useState<"map" | "mood" | "kanban" | "deck">(() => {
@@ -110,9 +112,15 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     if (embed) return embed.modes.includes(m as "map" | "mood") ? (m as "map" | "mood") : embed.modes[0];
     return m === "mood" || m === "kanban" || m === "deck" ? m : "map";
   });
+  // a visão aberta (mapa, moodboard, kanban, deck) fica na URL: atualizar a página volta para ela
+  useEffect(() => {
+    if (!embed) writeParam("mode", mode === "map" ? null : mode);
+  }, [embed, mode]);
   // Deck view: the deck open on the owner's screen (readers follow it)
   const [deckFocus, setDeckFocus] = useState<string | null>(null);
-  const [moodView, setMoodView] = useState<MoodViewState>({ x: 0, y: 0, z: 1 });
+  const [moodView, setMoodView] = useState<MoodViewState>(() => readSession<MoodViewState>(`xlide.board.mood.${original.id}`) ?? { x: 0, y: 0, z: 1 });
+  useEffect(() => writeSession(`xlide.board.view.${original.id}`, view), [original.id, view]);
+  useEffect(() => writeSession(`xlide.board.mood.${original.id}`, moodView), [original.id, moodView]);
   const moodStage = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // link de compartilhamento: avisa a aba aberta e o card aberto (para os insights do dono)
@@ -144,7 +152,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const [hoverEdge, setHoverEdge] = useState<{ id: string; x: number; y: number } | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
-  const fitted = useRef(false);
+  const fitted = useRef(!!readSession(`xlide.board.view.${original.id}`));
   const accent = board.accent;
 
   const nodes = board.nodes;
