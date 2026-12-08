@@ -1203,7 +1203,9 @@ export async function handleMcpMessage(msg, store, origin, ctx = {}) {
           const { __content, ...rest } = out;
           return reply({ content: __content, structuredContent: rest, isError: false });
         }
-        return reply({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out, isError: false });
+        // structuredContent precisa ser um objeto: listas (ex. list_shares) vão dentro de { items }
+        const structured = out && typeof out === "object" && !Array.isArray(out) ? out : { items: out };
+        return reply({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: structured, isError: false });
       } catch (e) {
         return reply({ content: [{ type: "text", text: String(e?.message ?? e) }], isError: true });
       }
