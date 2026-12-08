@@ -1360,6 +1360,9 @@ export function CanvasEditor({
                   />
                   <DockSize value={tEl.size ?? 48} onLive={(v) => liveFn(tIds, sizeTo(v))} onCommit={settle} onSet={(v) => patchSel(sizeTo(v), tIds)} />
                   <DockSlider className="max-w-60" label={t("dock.leading")} value={tEl.lh ?? 1.1} min={0.6} max={2.4} format={(v) => v.toFixed(2)} onLive={(v) => live(tIds, { lh: v })} onCommit={settle} />
+                  {/* espaço entre as letras e entre as palavras (em): negativo aproxima, positivo afasta */}
+                  <DockSlider className="max-w-60" label={t("dock.tracking")} value={tEl.tracking ?? 0} min={-0.1} max={0.5} step={0.005} format={(v) => v.toFixed(3)} onLive={(v) => live(tIds, { tracking: Math.abs(v) < 0.001 ? undefined : v })} onCommit={settle} />
+                  <DockSlider className="max-w-60" label={t("dock.wordSpacing")} value={tEl.ws ?? 0} min={-0.3} max={1.5} step={0.01} format={(v) => v.toFixed(2)} onLive={(v) => live(tIds, { ws: Math.abs(v) < 0.005 ? undefined : v })} onCommit={settle} />
                 </>
               )}
               <span className="ml-auto flex items-center gap-5 text-xs">
@@ -1380,12 +1383,11 @@ export function CanvasEditor({
                     aside={
                       <>
                         {!multi && <DockAction onClick={applyTextAll} title={t("dock.applyAllHint")}>{t("dock.applyAll")}</DockAction>}
-                        <DockAction onClick={() => patchSel(() => ({ tracking: undefined, lh: undefined, italic: undefined, upper: undefined, stroke: undefined, weight: undefined, align: undefined }), tIds)}>{t("dock.resetAll")}</DockAction>
+                        <DockAction onClick={() => patchSel(() => ({ tracking: undefined, ws: undefined, lh: undefined, italic: undefined, upper: undefined, stroke: undefined, weight: undefined, align: undefined }), tIds)}>{t("dock.resetAll")}</DockAction>
                       </>
                     }
                     more={
                       <>
-                        <DockSlider className="max-w-80" label={t("dock.tracking")} value={tEl.tracking ?? 0} min={-0.1} max={0.5} step={0.005} format={(v) => v.toFixed(3)} onLive={(v) => live(tIds, { tracking: v || undefined })} onCommit={settle} />
                         <span className="flex items-center gap-2 text-xs">
                           <span className="text-muted-foreground">{t("cv.bgColor")}</span>
                           {swatches((c) => patchSel(() => ({ bg: c || undefined }), tIds), tEl.bg, true)}

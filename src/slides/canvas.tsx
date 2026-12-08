@@ -65,6 +65,7 @@ export function textStyle(el: CanvasEl): CSSProperties {
     fontStyle: el.italic ? "italic" : undefined,
     textTransform: el.upper ? "uppercase" : undefined,
     letterSpacing: el.tracking != null ? `${el.tracking}em` : undefined,
+    wordSpacing: el.ws ? `${el.ws}em` : undefined,
     lineHeight: el.lh ?? 1.1,
     textAlign: el.align ?? "left",
     // justificar: espalha pela largura toda, inclusive a última linha (ou uma linha só)

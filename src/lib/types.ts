@@ -90,6 +90,8 @@ export interface CanvasEl {
   upper?: boolean;
   /** Letter spacing in em. */
   tracking?: number;
+  /** Espaço extra entre as palavras, em em (0 = o da fonte). */
+  ws?: number;
   /** Line height (multiplier). */
   lh?: number;
   /** justify = a frase se espalha pela largura toda da caixa (também a última linha). */
