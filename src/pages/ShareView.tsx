@@ -431,6 +431,22 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
     return () => clearTimeout(id);
   }, [immersive, chrome, poke]);
   const hidden = immersive && !chrome;
+  // no celular/tablet, um toque no slide esconde também o navegador (tela cheia: só o slide).
+  // O Safari do iPhone não deixa a página entrar em tela cheia: ali, uma vez, explica o "Adicionar à Tela de Início".
+  const [iosTip, setIosTip] = useState(false);
+  const goFull = () => {
+    if (!matchMedia("(pointer: coarse)").matches || document.fullscreenElement) return;
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+    const req = typeof el.requestFullscreen === "function" ? () => el.requestFullscreen({ navigationUI: "hide" }) : typeof el.webkitRequestFullscreen === "function" ? () => el.webkitRequestFullscreen!() : null;
+    if (req) {
+      Promise.resolve(req())
+        .then(() => { if (s.landscape_only) return (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape"); })
+        .catch(() => {});
+      return;
+    }
+    const standalone = (navigator as Navigator & { standalone?: boolean }).standalone || matchMedia("(display-mode: standalone)").matches;
+    if (/iPhone|iPod/.test(navigator.userAgent) && !standalone && !localStorage.getItem("xlide.share.iosFull")) setIosTip(true);
+  };
   // com mouse, mexer o mouse também traz os controles (como num player de vídeo)
   useEffect(() => {
     if (!immersive) return;
@@ -616,7 +632,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1" onClickCapture={onClick} onClick={(e) => { if (immersive && !(e.target as Element).closest("[data-share-chrome], a, button")) setChrome((c) => !c); }}>
+        <div className="relative min-w-0 flex-1" onClickCapture={onClick} onClick={(e) => { if (immersive && !(e.target as Element).closest("[data-share-chrome], a, button")) { setChrome((c) => !c); goFull(); } }}>
           {tab === "deck" && deck && (
             <DeckScroll
               deck={deck}
@@ -709,6 +725,13 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
             </button>
           )}
         </nav>
+      )}
+      {iosTip && (
+        <div data-share-chrome className="absolute inset-x-3 bottom-3 z-50 mx-auto max-w-md border border-border bg-background p-4 text-foreground shadow-xl" style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
+          <p className="text-sm font-medium">{t("share.iosFull.title")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("share.iosFull.body")}</p>
+          <Button className="mt-3 h-10 w-full" onClick={() => { localStorage.setItem("xlide.share.iosFull", "1"); setIosTip(false); }}>{t("share.iosFull.ok")}</Button>
+        </div>
       )}
       {gate && (
         <RotateGate
