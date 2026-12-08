@@ -20,6 +20,7 @@ export async function shareCover(req, res) {
   const s = id ? await getShare(id).catch(() => null) : null;
   const lang = langOf(req.query.lang);
   const live = s && shareState(s) === "active";
+  const image = live && s.cover_image ? await asDataUri(s.cover_image, req) : null;
   const svg = coverSvg({
     title: s ? s.title : "XLIDE",
     client: live ? s.client : null,
@@ -27,11 +28,31 @@ export async function shareCover(req, res) {
     until: live ? coverDate(s.expires_at, lang) : null,
     lang,
     font: "Inter",
+    image,
+    mode: s?.cover_mode,
   });
   const png = new Resvg(svg, { font: { fontFiles: FONTS, loadSystemFonts: false, defaultFontFamily: "Inter" }, fitTo: { mode: "width", value: 1200 } }).render().asPng();
   res.setHeader("Content-Type", "image/png");
   res.setHeader("Cache-Control", "public, max-age=300, s-maxage=300");
   res.status(200).send(Buffer.from(png));
+}
+
+/** resvg não busca imagens: a foto da capa entra como data URI (até 6 MB, 6 s). */
+async function asDataUri(src, req) {
+  try {
+    const url = src.startsWith("/") ? originOf(req) + src : src;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(url, { signal: ctl.signal });
+    clearTimeout(timer);
+    const type = (r.headers.get("content-type") || "").split(";")[0];
+    if (!r.ok || !/^image\/(png|jpe?g|webp|gif)$/.test(type)) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 6_000_000) return null;
+    return `data:${type};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
 }
 
 let shell = { at: 0, html: "" };

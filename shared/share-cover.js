@@ -33,7 +33,8 @@ export const COVER_LABELS = {
 };
 
 /**
- * @param {{ title: string, client?: string|null, parts?: { deck?: boolean, map?: boolean, mood?: boolean }, until?: string|null, lang?: "pt"|"en"|"nl", font?: string }} o
+ * @param {{ title: string, client?: string|null, parts?: { deck?: boolean, map?: boolean, mood?: boolean }, until?: string|null, lang?: "pt"|"en"|"nl", font?: string, image?: string|null, mode?: "corner"|"full" }} o
+ * image = URL (navegador) ou data URI (servidor); mode corner = foto à direita, full = foto no fundo todo
  * until = data já formatada (ex. "21 dez 2026")
  */
 export function coverSvg(o) {
@@ -42,8 +43,12 @@ export function coverSvg(o) {
   const mono = "'Fragment Mono', 'JetBrains Mono', Menlo, monospace";
   const ink = "#f2efe8", dim = "#8d8a83", bg = "#0f0f0e", red = "#e5322d";
   const title = String(o.title || "").trim() || "XLIDE";
-  const size = title.length > 46 ? 64 : title.length > 26 ? 80 : 104;
-  const lines = wrap(title, size, 1040, 3);
+  const img = o.image ? String(o.image) : "";
+  const corner = !!img && o.mode !== "full";
+  const full = !!img && o.mode === "full";
+  const maxW = corner ? 600 : 1040;
+  const size = corner ? (title.length > 30 ? 56 : title.length > 16 ? 68 : 88) : title.length > 46 ? 64 : title.length > 26 ? 80 : 104;
+  const lines = wrap(title, size, maxW, corner ? 4 : 3);
   // título centrado entre o nome do cliente (ou o topo) e a linha de baixo
   const lead = size * 0.98;
   const areaTop = o.client ? 226 : 170, areaBot = 478;
@@ -52,6 +57,11 @@ export function coverSvg(o) {
   const client = String(o.client || "").trim();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
   <rect width="1200" height="630" fill="${bg}"/>
+  ${full ? `<image href="${esc(img)}" x="0" y="0" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
+  <rect width="1200" height="630" fill="${bg}" fill-opacity="0.58"/>
+  <rect width="1200" height="630" fill="url(#xlv)"/>` : ""}
+  ${corner ? `<image href="${esc(img)}" x="740" y="148" width="380" height="334" preserveAspectRatio="xMidYMid slice"/>` : ""}
+  <defs><linearGradient id="xlv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${bg}" stop-opacity="0.35"/><stop offset="0.55" stop-color="${bg}" stop-opacity="0"/><stop offset="1" stop-color="${bg}" stop-opacity="0.75"/></linearGradient></defs>
   <rect x="80" y="74" width="14" height="14" fill="${ink}"/>
   <text x="108" y="87" font-family="${font}" font-size="18" font-weight="600" letter-spacing="2.4" fill="${ink}">XLIDE</text>
   <text x="1120" y="87" text-anchor="end" font-family="${font}" font-size="16" letter-spacing="2.2" fill="${dim}">${esc(L.kicker.toUpperCase())}</text>

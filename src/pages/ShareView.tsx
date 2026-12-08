@@ -27,7 +27,7 @@ import type { TKey } from "@/lib/i18n";
    Tudo que ele faz vai para os insights do dono (/shares/<id>). */
 
 type Perm = "view" | "comment" | "edit";
-interface Meta { id: string; title: string; client?: string | null; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
+interface Meta { id: string; title: string; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
   share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
@@ -120,7 +120,7 @@ export default function ShareView() {
       {/* com o link ativo: a capa (a mesma da prévia no WhatsApp) ao lado da entrada; no celular, em cima */}
       <div className={cn("w-full", m?.state === "active" && denied === null ? "grid max-w-5xl items-center gap-8 lg:grid-cols-[1.35fr_1fr] lg:gap-12" : "max-w-md")}>
         {m?.state === "active" && denied === null && (
-          <ShareCover title={m.title} client={m.client} parts={{ deck: m.show_deck, map: m.show_map, mood: m.show_mood }} expires={m.expires_at} lang={locale} className="border border-border" />
+          <ShareCover title={m.title} client={m.client} parts={{ deck: m.show_deck, map: m.show_map, mood: m.show_mood }} expires={m.expires_at} lang={locale} image={m.cover_image} mode={m.cover_mode} className="border border-border" />
         )}
         <div className="w-full">
         <div className="mb-10 flex items-center gap-2.5 lg:mb-8">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { LogoGlyph, LogoMark } from "@/components/logo";
+import { LogoGlyph } from "@/components/logo";
+import { StageField } from "@/components/stage-field";
 import { PinPad } from "@/components/pin-pad";
 import { FontSizeControl, LanguageMenu, ThemeToggle } from "@/components/prefs-controls";
 import { unlock } from "@/lib/auth";
@@ -58,46 +59,10 @@ export default function Login() {
     return () => { alive = false; data.subscription.unsubscribe(); };
   }, [from, navigate, inviteToken]);
 
-  return (
-    <div className="grid min-h-dvh lg:grid-cols-[1.1fr_1fr]">
-      {/* Editorial panel (desktop) */}
-      <aside className="relative hidden flex-col justify-between border-r border-border p-10 lg:flex">
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-full border border-foreground">
-              <LogoGlyph className="size-5" />
-            </span>
-            <span className="label-xs">by xlide.app</span>
-          </span>
-          <span className="label-xs text-muted-foreground">v1.0 — 2026</span>
-        </div>
-        <div>
-          <h1 className="display text-[clamp(5rem,13vw,13rem)]">Xlide</h1>
-          <p className="mt-6 max-w-md text-sm text-muted-foreground">{t("app.tagline")}</p>
-          <div className="mt-10 grid grid-cols-3 border-t border-border pt-4 label-xs text-muted-foreground">
-            <span>EN · PT · NL</span>
-            <span className="text-center">Web · Remote · QR</span>
-            <span className="text-right">Light / Dark</span>
-          </div>
-        </div>
-      </aside>
-
-      <main className="flex min-h-dvh flex-col">
-        <div className="flex items-center justify-between gap-2 p-4 sm:p-6">
-          <span className="inline-flex items-center gap-2.5 lg:invisible">
-            <LogoMark className="size-7" />
-            <span className="text-[0.95rem] font-semibold tracking-[0.18em]">XLIDE</span>
-          </span>
-          <div className="flex items-center gap-1">
-            <FontSizeControl compact />
-            <LanguageMenu />
-            <ThemeToggle />
-          </div>
-        </div>
-        <div className="flex flex-1 flex-col items-center justify-center px-4 pb-10">
-          <LogoGlyph className="mb-8 size-16 animate-fade-up" title="XLIDE" />
+  const body = (
+    <>
           {supabaseEnabled && denied !== null ? (
-            <div className="grid w-full max-w-xs gap-3 text-center" role="alert">
+            <div className="grid w-full gap-3" role="alert">
               <p className="text-sm">{t("login.noAccess", { email: denied })}</p>
               <p className="text-xs text-muted-foreground">{t("login.noInvite")}</p>
               <button type="button" onClick={() => { void signOut().then(() => { setDenied(null); setErr(""); }); }} className="h-11 border border-foreground px-4 text-sm font-semibold">{t("login.otherAccount")}</button>
@@ -105,7 +70,7 @@ export default function Login() {
           ) : supabaseEnabled && checking ? (
             <p className="text-sm text-muted-foreground" role="status">{t("login.checking")}</p>
           ) : supabaseEnabled ? (
-            <div className="grid w-full max-w-xs gap-3 text-center">
+            <div className="grid w-full gap-3">
               {invite === "unknown" ? (
                 <p className="border border-border p-3 text-xs">{t("login.inviteUnknown")}</p>
               ) : invite ? (
@@ -154,6 +119,52 @@ export default function Login() {
               }}
             />
           )}
+    </>
+  );
+
+  /* Referências: a capa com a foto/campo e a marca no centro (desktop, à esquerda) e, no celular,
+     o fundo em cima com uma folha de baixo para entrar. O fundo é o mesmo da entrada do app. */
+  return (
+    <div className="relative min-h-dvh bg-background lg:grid lg:grid-cols-[1.25fr_1fr]">
+      <section className="relative h-[44dvh] min-h-64 overflow-hidden text-[#f2efe8] lg:sticky lg:top-0 lg:h-dvh">
+        <StageField />
+        <div className="absolute inset-0 grid place-items-center">
+          <div className="flex animate-fade-up flex-col items-center gap-4">
+            <LogoGlyph className="size-14 lg:size-20" title="XLIDE" />
+            <span className="text-xs font-semibold tracking-[0.42em] lg:text-sm">XLIDE</span>
+          </div>
+        </div>
+        <div className="absolute inset-x-5 top-5 hidden items-center justify-between font-mono text-[11px] tracking-[0.08em] uppercase opacity-70 lg:flex">
+          <span>xlide.app</span>
+          <span>EN · PT · NL</span>
+        </div>
+        <div className="absolute inset-x-5 bottom-5 hidden items-center justify-between font-mono text-[11px] tracking-[0.08em] uppercase opacity-70 lg:flex">
+          <span>Web · Remote · QR</span>
+          <span>©{new Date().getFullYear()}</span>
+        </div>
+      </section>
+
+      {/* celular: folha que sobe por cima do fundo; desktop: coluna editorial */}
+      <main className="relative z-10 -mt-6 flex min-h-[calc(56dvh+1.5rem)] flex-col border-t border-border bg-background lg:mt-0 lg:min-h-dvh lg:border-t-0">
+        <span aria-hidden className="mx-auto mt-2.5 h-1 w-10 bg-muted-foreground/30 lg:hidden" />
+        <div className="flex items-center justify-between gap-2 px-5 pt-3 lg:px-10 lg:pt-8">
+          <span className="label-xs text-muted-foreground">{t("login.kicker")}</span>
+          <div className="flex items-center gap-1">
+            <FontSizeControl compact />
+            <LanguageMenu />
+            <ThemeToggle />
+          </div>
+        </div>
+        <div className="px-5 pt-6 lg:px-10 lg:pt-10">
+          <h1 className="display text-[clamp(2.6rem,6.5vw,6.5rem)] leading-[0.92]">{t("login.headline")}</h1>
+          <p className="mt-4 max-w-sm text-sm text-muted-foreground">{t("app.tagline")}</p>
+        </div>
+        <div className="flex flex-1 flex-col justify-end px-5 py-8 lg:px-10 lg:py-10">
+          <div className="w-full max-w-sm">{body}</div>
+        </div>
+        <div className="flex items-center justify-between border-t border-border px-5 py-4 font-mono text-[11px] tracking-[0.08em] text-muted-foreground uppercase lg:px-10">
+          <span>XLIDE</span>
+          <span>v1 · 2026</span>
         </div>
       </main>
     </div>

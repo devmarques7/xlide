@@ -247,3 +247,30 @@ html.immersive-ios body {
   .print-page { margin: 0; break-after: page; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-page:last-child { break-after: auto; }
 }
+
+/* Luz na borda (entrada do app, StageField/EdgeLight): uma faixa cônica prateada correndo pela moldura. */
+@property --xl-a {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+@keyframes xl-spin { to { --xl-a: 360deg; } }
+.xl-edge {
+  --c1: rgb(238 240 243 / 0.95);
+  --c2: rgb(176 181 188 / 0.9);
+  --c3: rgb(118 122 128 / 0.6);
+  animation: xl-spin 6s linear infinite;
+}
+.xl-edge-fast { animation-duration: 2.2s; }
+.xl-edge-ring {
+  position: absolute;
+  inset: 0;
+  padding: 22px;
+  background: conic-gradient(from var(--xl-a), transparent 0deg, var(--c1) 55deg, var(--c2) 105deg, transparent 165deg, transparent 195deg, var(--c3) 250deg, var(--c1) 305deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.xl-edge-line { padding: 1.5px; opacity: 0.95; }
+.xl-edge-bloom { position: absolute; inset: 0; filter: blur(18px); opacity: 0.55; }
+@media (prefers-reduced-motion: reduce) { .xl-edge { animation: none; } }

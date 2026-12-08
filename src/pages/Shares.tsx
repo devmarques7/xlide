@@ -1,5 +1,5 @@
-import { ArrowLeft, BarChart3, CalendarClock, Check, Copy, Eye, KeyRound, Link2, Loader2, Plus, Power, Settings2, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowLeft, BarChart3, CalendarClock, Check, Copy, Eye, ImagePlus, KeyRound, Link2, Loader2, Plus, Power, Settings2, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/app-header";
@@ -14,6 +14,7 @@ import { apiFetch } from "@/lib/supabase";
 import { tx } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ShareCover } from "@/components/share-cover";
+import { uploadImage } from "@/lib/images";
 import type { TKey } from "@/lib/i18n";
 
 /* Links para clientes (/shares): o dono escolhe o que um cliente vê de um projeto — decks, mapa mental,
@@ -22,7 +23,7 @@ import type { TKey } from "@/lib/i18n";
 type Perm = "view" | "comment" | "edit";
 interface Share {
   id: string; title: string; board_id: string | null; deck_ids: string[]; show_deck: boolean; show_map: boolean; show_mood: boolean; permission: Perm;
-  code: string | null; client?: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
+  code: string | null; client?: string | null; cover_image?: string | null; cover_mode?: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
   state: "active" | "expired" | "revoked"; link: string; people?: number; last_seen?: string | null; comments?: number;
 }
 
@@ -143,6 +144,11 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
   const decks = usePresentations().filter((d) => !d.music);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [client, setClient] = useState(initial?.client ?? "");
+  // foto da capa do link: num canto ou no fundo todo (escolhida entre as fotos dos decks ou enviada)
+  const [coverImage, setCoverImage] = useState<string>(initial?.cover_image ?? "");
+  const [coverMode, setCoverMode] = useState<"corner" | "full">(initial?.cover_mode === "full" ? "full" : "corner");
+  const [uploading, setUploading] = useState(false);
+  const coverFile = useRef<HTMLInputElement>(null);
   const [boardId, setBoardId] = useState<string>(initial?.board_id ?? boardHint ?? "");
   const [deckIds, setDeckIds] = useState<string[]>(initial?.deck_ids ?? []);
   const [showDeck, setShowDeck] = useState(initial?.show_deck ?? true);
@@ -164,6 +170,17 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardId]);
   const board = boards.find((b) => b.id === boardId);
+  /** Fotos dos decks escolhidos (capa de slide e imagens do canvas), para usar na capa do link. */
+  const deckImages = useMemo(() => {
+    const out: string[] = [];
+    for (const d of decks.filter((x) => deckIds.includes(x.id))) {
+      for (const sl of d.slides) {
+        if (sl.image && /^(https:|\/)/.test(sl.image)) out.push(sl.image);
+        for (const el of sl.canvas?.els ?? []) if (el.kind === "image" && el.src && /^(https:|\/)/.test(el.src)) out.push(el.src);
+      }
+    }
+    return [...new Set(out)].slice(0, 24);
+  }, [decks, deckIds]);
 
   const submit = async () => {
     const parts = (showDeck && deckIds.length) || (boardId && (showMap || showMood));
@@ -171,7 +188,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
     setBusy(true);
     try {
       const body: Record<string, unknown> = {
-        title: title.trim() || board?.title || "", client: client.trim(), board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
+        title: title.trim() || board?.title || "", client: client.trim(), cover_image: coverImage, cover_mode: coverMode, board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
         permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare, allow_download: download,
       };
       if (days !== null) body.days = days;
@@ -265,8 +282,54 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
             parts={{ deck: showDeck && deckIds.length > 0, map: !!boardId && showMap, mood: !!boardId && showMood }}
             expires={days === null ? initial?.expires_at ?? null : days ? new Date(Date.now() + days * 86400_000).toISOString() : null}
             lang={locale}
+            image={coverImage || null}
+            mode={coverMode}
           />
           <p className="mt-1.5 text-xs text-muted-foreground">{t("shares.previewHint")}</p>
+          <div className="mt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="label-xs text-muted-foreground">{t("shares.coverImage")}</p>
+              {coverImage && (
+                <div className="ml-auto flex border border-border p-0.5">
+                  {(["corner", "full"] as const).map((m) => (
+                    <button key={m} type="button" onClick={() => setCoverMode(m)} className={cn("h-8 px-2.5 text-xs", coverMode === m ? "bg-foreground text-background" : "text-muted-foreground")}>
+                      {t(m === "corner" ? "shares.coverCorner" : "shares.coverFull")}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+              <button type="button" onClick={() => setCoverImage("")} className={cn("grid h-14 w-20 shrink-0 place-items-center border text-[11px]", !coverImage ? "border-foreground" : "border-border text-muted-foreground")}>
+                {t("shares.coverNone")}
+              </button>
+              <button type="button" disabled={uploading} onClick={() => coverFile.current?.click()} className="grid h-14 w-20 shrink-0 place-items-center border border-dashed border-border text-muted-foreground">
+                {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              </button>
+              <input
+                ref={coverFile}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  setUploading(true);
+                  const r = await uploadImage(f).catch(() => null);
+                  setUploading(false);
+                  if (r?.shared) setCoverImage(r.url);
+                  else toast.error(t("share.error"));
+                }}
+              />
+              {deckImages.map((src) => (
+                <button key={src} type="button" onClick={() => setCoverImage(src)} className={cn("h-14 w-20 shrink-0 overflow-hidden border", coverImage === src ? "border-2 border-foreground" : "border-border")}>
+                  <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">{t("shares.coverHint")}</p>
+          </div>
         </div>
         <div>
           <p className="label-xs text-muted-foreground">{t("shares.can")}</p>

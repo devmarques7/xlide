@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { FirstIntro } from "@/components/first-intro";
 import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { isUnlocked } from "@/lib/auth";
@@ -77,6 +78,7 @@ export default function App() {
     <PrefsProvider>
       <Router>
         <PageTracker />
+        <FirstIntro />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/" element={<RequireCode><Home /></RequireCode>} />
