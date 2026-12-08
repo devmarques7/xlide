@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowDownToLine, LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
+import { ArrowDownToLine, ChevronLeft, ChevronRight, LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
@@ -209,8 +209,21 @@ function useNarrow() {
   return n;
 }
 
+/** Celular (tela estreita): os slides passam na vertical; tablet e desktop passam para o lado. */
+const PHONE_Q = "(max-width: 760px)";
+function usePhone() {
+  const [n, setN] = useState(() => typeof matchMedia !== "undefined" && matchMedia(PHONE_Q).matches);
+  useEffect(() => {
+    const m = matchMedia(PHONE_Q);
+    const f = () => setN(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  return n;
+}
+
 /** Zoom com dois dedos (até 4×) e duplo toque (2,5× ↔ 1×); com zoom, um dedo arrasta. Sem zoom, rola normal. */
-function ZoomBox({ children, className, style }: { children: React.ReactNode; className?: string; style?: CSSProperties }) {
+function ZoomBox({ children, className, innerClassName, style, across }: { children: React.ReactNode; className?: string; innerClassName?: string; style?: CSSProperties; across?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -296,8 +309,8 @@ function ZoomBox({ children, className, style }: { children: React.ReactNode; cl
     };
   }, []);
   return (
-    <div ref={box} className={cn("relative overflow-hidden", className)} style={{ ...style, touchAction: zoomed ? "none" : "pan-y" }}>
-      <div ref={inner} style={{ width: "100%", height: "100%", transformOrigin: "0 0" }}>
+    <div ref={box} className={cn("relative overflow-hidden", className)} style={{ ...style, touchAction: zoomed ? "none" : across ? "pan-x" : "pan-y" }}>
+      <div ref={inner} className={innerClassName} style={{ width: "100%", height: "100%", transformOrigin: "0 0" }}>
         {children}
       </div>
     </div>
@@ -324,8 +337,11 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   const [comments, setComments] = useState<Comment[]>(data.comments);
   // celular/tablet em pé na apresentação: tela cheia; os controles somem sozinhos e voltam com um toque
   const narrow = useNarrow();
-  const immersive = narrow && tab === "deck" && !panel;
+  // apresentação em tela cheia em qualquer tela (celular, tablet, desktop)
+  void narrow;
+  const immersive = tab === "deck" && !panel;
   const [chrome, setChrome] = useState(true);
+  const [poke, setPoke] = useState(0);
   const [hint, setHint] = useState(false);
   useEffect(() => {
     if (!immersive) return setChrome(true);
@@ -340,8 +356,21 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
       }
     }, 3200);
     return () => clearTimeout(id);
-  }, [immersive, chrome]);
+  }, [immersive, chrome, poke]);
   const hidden = immersive && !chrome;
+  // com mouse, mexer o mouse também traz os controles (como num player de vídeo)
+  useEffect(() => {
+    if (!immersive) return;
+    let last = 0;
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || Date.now() - last < 400) return;
+      last = Date.now();
+      setChrome(true);
+      setPoke((p) => p + 1);
+    };
+    window.addEventListener("pointermove", onMove);
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [immersive]);
   const focus = useRef<{ area: string; ref: string; label: string } | null>(null);
 
   const tracker = useMemo(() => new ShareTracker(s.id, () => ({ token: accessToken(), code: code || undefined })), [s.id, code]);
@@ -615,6 +644,43 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
   const onSlideRef = useRef(onSlide);
   onSlideRef.current = onSlide;
   const narrow = useNarrow();
+  const phone = usePhone();
+  // tela cheia: celular passa na vertical; tablet e desktop passam para o lado
+  const across = immersive && !phone;
+  const go = useCallback((dir: number) => {
+    const el = root.current;
+    if (!el) return;
+    if (across) el.scrollBy({ left: dir * el.clientWidth, behavior: "smooth" });
+    else el.scrollBy({ top: dir * el.clientHeight, behavior: "smooth" });
+  }, [across]);
+  // teclado: ← → (e PageUp/PageDown, espaço) passam os slides; roda do mouse para baixo = próximo
+  useEffect(() => {
+    if (!immersive) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tg = e.target as HTMLElement;
+      if (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)) return;
+      const next = ["ArrowRight", "PageDown", " "].includes(e.key) || (!across && e.key === "ArrowDown");
+      const prev = ["ArrowLeft", "PageUp"].includes(e.key) || (!across && e.key === "ArrowUp");
+      if (!next && !prev) return;
+      e.preventDefault();
+      go(next ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    const el = root.current;
+    let lock = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!across || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.ctrlKey) return;
+      e.preventDefault();
+      if (Date.now() < lock || Math.abs(e.deltaY) < 4) return;
+      lock = Date.now() + 650;
+      go(e.deltaY > 0 ? 1 : -1);
+    };
+    el?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      el?.removeEventListener("wheel", onWheel);
+    };
+  }, [immersive, across, go]);
   // o slide que mais aparece na tela é o "atual"
   useEffect(() => {
     const el = root.current;
@@ -636,7 +702,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
     );
     el.querySelectorAll("[data-ref]").forEach((s) => io.observe(s));
     return () => io.disconnect();
-  }, [deck, immersive]);
+  }, [deck, immersive, across]);
 
   const chips = decks.length > 1 && (
     <div
@@ -659,7 +725,33 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
   return (
     <>
       {immersive && chips}
-    <div ref={root} className={cn("absolute inset-0 overflow-y-auto", immersive && "snap-y snap-mandatory overscroll-contain")}>
+    {across &&
+      // setas nas laterais (somem junto com os controles)
+      ([-1, 1] as const).map((d) => (
+        <button
+          key={d}
+          data-share-chrome
+          type="button"
+          onClick={() => go(d)}
+          aria-label={d < 0 ? "‹" : "›"}
+          className={cn(
+            "absolute top-1/2 z-20 grid size-12 -translate-y-1/2 place-items-center bg-background/80 text-foreground backdrop-blur transition-opacity duration-300 hover:bg-background",
+            d < 0 ? "left-3" : "right-3",
+            hidden && "pointer-events-none opacity-0",
+          )}
+        >
+          {d < 0 ? <ChevronLeft className="size-6" /> : <ChevronRight className="size-6" />}
+        </button>
+      ))}
+    <div
+      ref={root}
+      className={cn(
+        "absolute inset-0",
+        !immersive && "overflow-y-auto",
+        immersive && !across && "snap-y snap-mandatory overflow-y-auto overscroll-contain",
+        across && "flex snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+      )}
+    >
       {!immersive && chips}
       {deck.slides.map((s, i) => {
         const n = full.slides.findIndex((x) => x.id === s.id);
@@ -669,14 +761,18 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
         if (immersive)
           return (
             // tela cheia: o slide ocupa a tela toda (formato do celular), número e comentar flutuam e somem junto
-            <section key={s.id} data-ref={ref} data-label={label} className="relative h-full snap-start snap-always">
-              <ZoomBox className="h-full w-full">
+            <section key={s.id} data-ref={ref} data-label={label} className={cn("relative h-full snap-start snap-always", across && "w-full shrink-0")}>
+              <ZoomBox across={across} className={cn("h-full w-full", across && !flow && "bg-black")} innerClassName={across && !flow ? "flex items-center justify-center" : undefined}>
                 {flow ? (
                   <VideoModeCtx.Provider value="play">
                     <CanvasPoster canvas={s.canvas!} lang={lang} fallback={fb} height="100%" />
                   </VideoModeCtx.Provider>
                 ) : (
-                  <div className="relative h-full w-full overflow-hidden">
+                  // tablet/desktop deitado: o slide 16:9 no maior tamanho que cabe; celular e tablet em pé: a tela toda
+                  <div
+                    className="relative overflow-hidden"
+                    style={narrow ? { width: "100%", height: "100%" } : { width: "min(100%, calc(100dvh * 16 / 9))", height: "min(100%, calc(100vw * 9 / 16))", flexShrink: 0 }}
+                  >
                     <DeckLook deck={deck} lang={lang}>
                       <SlideView slide={s} lang={lang} fallback={fb} live animate />
                     </DeckLook>
@@ -686,7 +782,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
               <div
                 data-share-chrome
                 className={cn("absolute inset-x-0 z-10 flex items-center gap-3 px-3 transition-opacity duration-300", hidden && "pointer-events-none opacity-0")}
-                style={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
+                style={{ bottom: phone ? "calc(4.5rem + env(safe-area-inset-bottom))" : "1.25rem" }}
               >
                 <span style={mono} className="bg-background/85 px-2 py-1 text-foreground backdrop-blur">{String(i + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}</span>
                 <span className="min-w-0 truncate bg-background/85 px-2 py-1 text-xs backdrop-blur">{label}</span>
