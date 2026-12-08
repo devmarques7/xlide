@@ -190,6 +190,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const [wordHits, setWordHits] = useState<{ word: string; ids: Set<string> } | null>(null);
   const autoplay = useAutoplay();
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
+  const rootEl = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState(() => window.innerWidth >= 1024);
   const [player, setPlayer] = useState<number | null>(null);
   /** Set when the player was opened from one card: it plays only that card's references. */
@@ -714,6 +715,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     const onKey = (e: KeyboardEvent) => {
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || player !== null) return;
+      if (rootEl.current?.closest("[aria-hidden='true']")) return; // aba escondida no link do cliente
       if ((e.key === "Delete" || e.key === "Backspace") && selected && byId.get(selected)?.kind !== "idea") deleteNode(selected);
       if (e.key === "Escape") {
         setSelected(null);
@@ -894,7 +896,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const childCount = (nid: string) => board.edges.filter((e) => e.from === nid).length;
 
   return (
-    <div className={cn(embed ? "absolute" : "fixed", "inset-0 flex bg-background text-foreground")}>
+    <div ref={rootEl} className={cn(embed ? "absolute" : "fixed", "inset-0 flex bg-background text-foreground")}>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         {mode === "map" ? (
           <div

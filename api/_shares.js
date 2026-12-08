@@ -224,10 +224,14 @@ async function guestRoute(req, res) {
   const { share: s, guest, team } = adm;
   const gid = guest?.id || null;
   if (op === "open") {
-    const decks = [];
-    if (s.show_deck || s.permission === "edit") for (const did of s.deck_ids || []) { const d = await deckStore.get(did).catch(() => null); if (d) decks.push(d); }
-    const board = s.board_id && (s.show_map || s.show_mood || s.permission === "edit") ? filterBoard(await boardStoreSb.get(s.board_id).catch(() => null), s) : null;
-    const comments = s.permission !== "view" ? await rest(`xlide_share_comments?select=id,author_name,author_email,area,ref,label,body,created_at,resolved_at&share_id=eq.${enc(id)}&order=created_at.asc`) : [];
+    // decks, board e comentários ao mesmo tempo (antes um depois do outro)
+    const [deckList, rawBoard, comments] = await Promise.all([
+      s.show_deck || s.permission === "edit" ? Promise.all((s.deck_ids || []).map((did) => deckStore.get(did).catch(() => null))) : [],
+      s.board_id && (s.show_map || s.show_mood || s.permission === "edit") ? boardStoreSb.get(s.board_id).catch(() => null) : null,
+      s.permission !== "view" ? rest(`xlide_share_comments?select=id,author_name,author_email,area,ref,label,body,created_at,resolved_at&share_id=eq.${enc(id)}&order=created_at.asc`) : [],
+    ]);
+    const decks = deckList.filter(Boolean);
+    const board = rawBoard ? filterBoard(rawBoard, s) : null;
     return res.json({
       share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
       me: { email: adm.user.email, name: adm.user.name, guest_id: gid, team },

@@ -115,6 +115,20 @@ export type IgProfileState =
   | { state: "error"; message: string };
 
 const profileCache = new Map<string, IgProfileState>();
+// perfis já lidos ficam guardados 6 h neste navegador: abrir o board de novo não refaz as consultas
+const PKEY = "xlide.igProfiles", PTTL = 6 * 3600_000;
+try {
+  const saved = JSON.parse(localStorage.getItem(PKEY) || "{}") as Record<string, { at: number; s: IgProfileState }>;
+  for (const [u, v] of Object.entries(saved)) if (Date.now() - v.at < PTTL) profileCache.set(u, v.s);
+} catch { /* sem storage */ }
+function persistProfiles() {
+  try {
+    const out: Record<string, { at: number; s: IgProfileState }> = {};
+    const prev = JSON.parse(localStorage.getItem(PKEY) || "{}") as Record<string, { at: number; s: IgProfileState }>;
+    for (const [u, st] of profileCache) if (st.state === "ok" || st.state === "not_business" || st.state === "not_configured") out[u] = prev[u] && Date.now() - prev[u].at < PTTL ? prev[u] : { at: Date.now(), s: st };
+    localStorage.setItem(PKEY, JSON.stringify(out));
+  } catch { /* cheio ou sem storage */ }
+}
 const profileWaiters = new Map<string, Promise<void>>();
 const profileSubs = new Set<() => void>();
 
@@ -134,6 +148,7 @@ function loadProfile(user: string) {
       next = { state: "error", message: String(e) };
     }
     profileCache.set(user, next);
+    persistProfiles();
     profileWaiters.delete(user);
     profileSubs.forEach((f) => f());
   })();

@@ -31,9 +31,12 @@ export default async function handler(req, res) {
     const key = `xlide:igp:${user}`;
     try {
       const hit = await getCached(key);
-      if (hit) return res.json(JSON.parse(hit));
+      // números do perfil: a CDN guarda 6 h (antes cada abertura do board ia à função, um perfil por vez)
+      const cdn = "public, max-age=3600, s-maxage=21600, stale-while-revalidate=86400";
+      if (hit) return res.setHeader("Cache-Control", cdn), res.json(JSON.parse(hit));
       const out = await instagramProfile(user);
       await setCached(key, JSON.stringify(out), 60 * 60 * 6);
+      res.setHeader("Cache-Control", cdn);
       return res.json(out);
     } catch (e) {
       const msg = String(e?.message ?? e);

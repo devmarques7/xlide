@@ -18,6 +18,7 @@ import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
 import { CanvasPoster, DeskOnlyCtx, VideoModeCtx } from "@/slides/canvas";
+import { canFullscreen, isIOS, isStandalone, useImmersive } from "@/lib/app-mode";
 import { SlideView } from "@/slides/SlideView";
 import { BoardCanvas } from "@/pages/Board";
 import type { TKey } from "@/lib/i18n";
@@ -382,7 +383,7 @@ function ZoomBox({ children, className, innerClassName, style, across }: { child
     };
   }, []);
   return (
-    <div ref={box} className={cn("relative overflow-hidden", className)} style={{ ...style, touchAction: zoomed ? "none" : across ? "pan-x" : "pan-y" }}>
+    <div ref={box} className={cn("relative overflow-hidden", className)} style={{ ...style, touchAction: zoomed ? "none" : across ? "pan-x pan-y" : "pan-y" }}>
       <div ref={inner} className={innerClassName} style={{ width: "100%", height: "100%", transformOrigin: "0 0" }}>
         {children}
       </div>
@@ -405,6 +406,8 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
     return out;
   }, [s, data, perm]);
   const [tab, setTab] = useState<ShareArea>(tabs[0] ?? "deck");
+  const [seenTabs, setSeenTabs] = useState<ShareArea[]>([]);
+  useEffect(() => setSeenTabs((v) => (v.includes(tab) ? v : [...v, tab])), [tab]);
   const [deckIx, setDeckIx] = useState(0);
   const [panel, setPanel] = useState(false);
   const [comments, setComments] = useState<Comment[]>(data.comments);
@@ -539,7 +542,8 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
 
   const tabLabel = (a: ShareArea) => t(a === "deck" ? "share.part.deck" : a === "map" ? "share.part.map" : "share.part.mood");
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+    <div className="fixed inset-0 flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      {immersive && <ImmersiveOn />}
       {/* celular: só o nome, a língua e "mais"; as áreas e os comentários ficam embaixo, ao alcance do polegar.
           Na apresentação em tela cheia, o topo e a barra de baixo flutuam por cima do slide e somem sozinhos. */}
       <header
@@ -649,17 +653,19 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
               onComment={(ref, label) => { tracker.setSlide(ref, label); setPanel(true); }}
             />
           )}
-          {(tab === "map" || tab === "mood") && board && (
-            <BoardCanvas
-              key={tab}
-              original={board}
-              role={perm === "edit" ? "owner" : "viewer"}
-              embed={{
-                modes: [tab],
-                onFocus: (area, ref, label) => { focus.current = { area, ref, label }; tracker.open(area, ref, label); },
-              }}
-            />
-          )}
+          {/* mapa e moodboard: montados na primeira visita e mantidos (voltar à aba é instantâneo, sem medir tudo de novo) */}
+          {board && (["map", "mood"] as const).filter((a) => seenTabs.includes(a)).map((a) => (
+            <div key={a} className={cn("absolute inset-0", tab !== a && "invisible pointer-events-none")} aria-hidden={tab !== a}>
+              <BoardCanvas
+                original={board}
+                role={perm === "edit" ? "owner" : "viewer"}
+                embed={{
+                  modes: [a],
+                  onFocus: (area, ref, label) => { focus.current = { area, ref, label }; tracker.open(area, ref, label); },
+                }}
+              />
+            </div>
+          ))}
         </div>
         {panel && perm !== "view" && (
           <CommentsPanel
@@ -757,6 +763,24 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
       )}
     </div>
   );
+}
+
+/**
+ * Apresentação aberta: como o visualizador do XLIDE. Tela acordada, toque entra em tela cheia onde dá e, no
+ * Safari do iPhone (sem tela cheia para páginas), a página fica um pouco mais alta que a tela: deslizar para
+ * cima recolhe as barras do Safari, também com o celular deitado, onde os slides passam para o lado e nada rolava.
+ */
+function ImmersiveOn() {
+  useImmersive();
+  useEffect(() => {
+    if (!isIOS() || canFullscreen() || isStandalone()) return;
+    const land = matchMedia("(orientation: landscape)");
+    const nudge = () => { if (land.matches) setTimeout(() => window.scrollTo({ top: 120 }), 350); };
+    nudge();
+    land.addEventListener("change", nudge);
+    return () => { land.removeEventListener("change", nudge); window.scrollTo({ top: 0 }); };
+  }, []);
+  return null;
 }
 
 function useMq(q: string) {

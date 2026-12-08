@@ -604,6 +604,7 @@ export function Moodboard({ items, original, accent, readOnly: viewerOnly, view,
   /* ───── keyboard ───── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (stageRef.current?.closest("[aria-hidden='true']")) return; // aba escondida no link do cliente
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || editing || player !== null) return;
       const mod = e.metaKey || e.ctrlKey;

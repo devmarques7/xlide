@@ -192,21 +192,28 @@ function mediaStyle(el: CanvasEl): CSSProperties {
 function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [tap, setTap] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   // the first frame (photo) stays in view until the video really plays: no black flash while it loads
   const [on, setOn] = useState(false);
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
     setOn(false);
+    setBlocked(false);
     const sound = mode === "play" && !!el.audio;
     v.muted = !sound;
     setTap(false);
+    // o navegador pode recusar até o vídeo mudo (iPhone em Modo de Pouca Energia, economia de dados):
+    // aí ele toca no primeiro toque em qualquer lugar da página, e um ▶ aparece por cima enquanto isso
+    let seen = false;
+    const retry = () => { if (seen) v.play().then(() => setBlocked(false)).catch(() => {}); };
+    const arm = () => { setBlocked(true); document.addEventListener("pointerdown", retry, { once: true, capture: true }); document.addEventListener("keydown", retry, { once: true, capture: true }); };
     const play = () =>
-      v.play().catch(() => {
-        if (v.muted) return;
+      v.play().then(() => setBlocked(false)).catch(() => {
+        if (v.muted) return arm();
         v.muted = true;
         setTap(true);
-        v.play().catch(() => {});
+        v.play().catch(arm);
       });
     // the cut: starts at clipIn, and at clipOut goes back to clipIn (loop) or stops there (once)
     const a = el.clipIn ?? 0;
@@ -230,10 +237,12 @@ function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
     v.addEventListener("loadedmetadata", toStart);
     v.addEventListener("timeupdate", tick);
     v.addEventListener("ended", ended);
-    const io = new IntersectionObserver(([e]) => (e.isIntersecting && e.intersectionRatio >= 0.25 ? play() : v.pause()), { threshold: [0, 0.25, 0.6] });
+    const io = new IntersectionObserver(([e]) => ((seen = e.isIntersecting && e.intersectionRatio >= 0.25) ? play() : v.pause()), { threshold: [0, 0.25, 0.6] });
     io.observe(v);
     return () => {
       io.disconnect();
+      document.removeEventListener("pointerdown", retry, { capture: true });
+      document.removeEventListener("keydown", retry, { capture: true });
       v.pause();
       v.removeEventListener("loadedmetadata", toStart);
       v.removeEventListener("timeupdate", tick);
@@ -258,6 +267,17 @@ function CanvasVideo({ el, mode }: { el: CanvasEl; mode: VideoMode }) {
         onPlaying={() => setOn(true)}
         style={{ ...mediaStyle(el), position: "absolute", inset: 0, opacity: on || !el.src ? 1 : 0, transition: "opacity 180ms ease" }}
       />
+      {blocked && mode === "play" && (
+        <button
+          type="button"
+          aria-label="Play"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); ref.current?.play().then(() => setBlocked(false)).catch(() => {}); }}
+          style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)", width: 96, height: 96, display: "grid", placeItems: "center", background: "rgb(0 0 0 / 0.55)", color: "#fff", border: 0, fontSize: 34, cursor: "pointer" }}
+        >
+          ▶
+        </button>
+      )}
       {tap && (
         <button
           type="button"
