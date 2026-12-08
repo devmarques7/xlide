@@ -1,7 +1,7 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Link2, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
-import { Fragment, type PointerEvent as RPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,55 @@ function cropGeo(e: CanvasEl, n: { w: number; h: number }) {
     return Number.isFinite(f) ? f : 0.5;
   });
   return { dw, dh, left: -(px ?? 0.5) * (dw - e.w), top: -(py ?? 0.5) * (dh - e.h), z };
+}
+
+type MenuItem = { label: string; keys?: string; run: () => void; danger?: boolean } | "-";
+/** Menu do botão direito sobre o canvas: fica na tela, fecha ao clicar fora, Esc ou rolar. */
+function CanvasMenu({ at, items, onClose }: { at: { x: number; y: number }; items: MenuItem[]; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(at);
+  useLayoutEffect(() => {
+    const n = box.current;
+    if (!n) return;
+    const r = n.getBoundingClientRect();
+    setPos({ x: Math.max(8, Math.min(at.x, innerWidth - r.width - 8)), y: Math.max(8, Math.min(at.y, innerHeight - r.height - 8)) });
+  }, [at.x, at.y]);
+  useEffect(() => {
+    const down = (e: PointerEvent) => !box.current?.contains(e.target as Node) && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("pointerdown", down, true);
+    addEventListener("keydown", key);
+    addEventListener("wheel", onClose, { passive: true });
+    addEventListener("resize", onClose);
+    return () => {
+      removeEventListener("pointerdown", down, true);
+      removeEventListener("keydown", key);
+      removeEventListener("wheel", onClose);
+      removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+  // sem separadores duplicados, no começo ou no fim
+  const list = items.filter((it, i, a) => it !== "-" || (i > 0 && i < a.length - 1 && a[i - 1] !== "-"));
+  return (
+    <div ref={box} role="menu" className="fixed z-[300] min-w-52 border border-border bg-popover py-1 text-sm text-popover-foreground shadow-lg" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+      {list.map((it, i) =>
+        it === "-" ? (
+          <div key={i} className="my-1 h-px bg-border" />
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role="menuitem"
+            onClick={() => (onClose(), it.run())}
+            className={cn("flex w-full items-center justify-between gap-6 px-3 py-1.5 text-left hover:bg-accent", it.danger && "text-destructive")}
+          >
+            <span>{it.label}</span>
+            {it.keys && <span className="label-xs text-muted-foreground">{it.keys}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
 }
 
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -208,6 +257,8 @@ export function CanvasEditor({
   const fileTarget = useRef<string | null>(null);
   const editable = useRef<HTMLDivElement | null>(null);
   const [hasClip, setHasClip] = useState(() => readClip().length > 0);
+  /** Menu do botão direito (posição na tela). */
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const kits = useKits();
   const [kitId, setKitId] = useState<string>("");
   const cur = draft ?? canvas;
@@ -222,6 +273,13 @@ export function CanvasEditor({
   const el = sel ? (cur.els.find((e) => e.id === sel) ?? null) : null;
   const multi = selEls.length > 1;
   const groupedSel = multi && !!selEls[0].group && selEls.every((e) => e.group === selEls[0].group);
+  /* seleção de vários itens: os ajustes de texto valem para todos os textos dela, os de linha para todas as linhas */
+  const textSel = selEls.filter((e) => e.kind === "text");
+  const tEl = el?.kind === "text" ? el : multi ? (textSel[0] ?? null) : null;
+  const tIds = el?.kind === "text" ? [el.id] : multi ? textSel.map((e) => e.id) : [];
+  const lineSel = selEls.filter(isLine);
+  const lEl = el && isLine(el) ? el : multi ? (lineSel[0] ?? null) : null;
+  const lIds = el && isLine(el) ? [el.id] : multi ? lineSel.map((e) => e.id) : [];
   // Reposition mode (double-click a photo): the whole photo shows, drag it to the focus point, wheel/slider zooms.
   const [cropping, setCropping] = useState<string | null>(null);
   const cropEl = cropping ? (cur.els.find((e) => e.id === cropping) ?? null) : null;
@@ -257,8 +315,6 @@ export function CanvasEditor({
     { v: "-free", label: `— ${t("dock.freeFonts")}`, disabled: true },
     ...[...new Set([...(e.font ? [e.font] : []), ...fonts, ...(deckKit?.deckFonts ?? [])])].map((f) => ({ v: f, label: f, font: f })),
   ];
-  const pickFont = (e: CanvasEl, v: string) =>
-    v.startsWith("role:") ? patchEl(e.id, { fontRole: v.slice(5) as FontRole, font: kf[v.slice(5) as FontRole] ?? e.font }) : patchEl(e.id, { font: v || undefined, fontRole: undefined });
 
   const commit = (next: SlideCanvas) => {
     past.current = [...past.current.slice(-60), canvas];
@@ -469,6 +525,15 @@ export function CanvasEditor({
     toast(t("dock.applied"));
   };
   /** Live slider: preview while dragging, one undo step when released. */
+  /** Live slider with a patch per element (sizes and thicknesses that differ between the selected items). */
+  const liveFn = (ids: string[], fn: (e: CanvasEl) => Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => (ids.includes(x.id) ? { ...x, ...fn(x) } : x)) });
+  /** Text size for the selected texts: the first one goes to v, the others keep their proportion to it. */
+  const sizeTo = (v: number) => {
+    const k = v / (tEl?.size ?? 48);
+    return (e: CanvasEl) => ({ size: Math.max(4, Math.round((e.size ?? 48) * k)) });
+  };
+  const pickFontSel = (v: string) =>
+    patchSel((e) => (v.startsWith("role:") ? { fontRole: v.slice(5) as FontRole, font: kf[v.slice(5) as FontRole] ?? e.font } : { font: v || undefined, fontRole: undefined }), tIds);
   const live = (id: string | string[], patch: Partial<CanvasEl>) => setDraft({ ...cur, els: cur.els.map((x) => ((Array.isArray(id) ? id.includes(x.id) : x.id === id) ? { ...x, ...patch } : x)) });
   const settle = () => draft && commit(draft);
   const undo = () => {
@@ -885,6 +950,12 @@ export function CanvasEditor({
       <div className={cn("mx-auto min-w-0", zoom <= 100 ? "w-full flex-1" : "shrink-0")} style={zoom <= 100 ? { maxWidth: `${zoom}%` } : { width: `${zoom}%` }}>
         <div
           ref={ref}
+          onContextMenu={(ev) => {
+            // no fundo: mantém a seleção (para agir sobre ela) e abre o menu
+            if ((ev.target as HTMLElement).isContentEditable) return;
+            ev.preventDefault();
+            setMenu({ x: ev.clientX, y: ev.clientY });
+          }}
           className="relative w-full overflow-hidden border border-border shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] select-none"
           style={{ aspectRatio: `${CANVAS_W} / ${CANVAS_H}`, ...(CANVAS_H > CANVAS_W && { maxWidth: "min(100%, 38vh)", marginInline: "auto" }) }}
           onPointerDown={(e) => {
@@ -936,6 +1007,13 @@ export function CanvasEditor({
                     style={{ ...boxStyle(e), cursor: editing === e.id ? "text" : "move", pointerEvents: off ? "none" : undefined }}
                     onPointerDown={(ev) => begin(ev, e.id, "move")}
                     onDoubleClick={onDbl}
+                    onContextMenu={(ev) => {
+                      if (editing === e.id) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      if (!selIds.includes(e.id)) setSelIds(withGroup(e.id));
+                      setMenu({ x: ev.clientX, y: ev.clientY });
+                    }}
                   >
                     <ElBody
                       el={e}
@@ -1097,6 +1175,49 @@ export function CanvasEditor({
           )}
         </div>
       </div>
+      {menu &&
+        createPortal(
+          <CanvasMenu
+            at={menu}
+            onClose={() => setMenu(null)}
+            items={[
+              ...(selEls.length
+                ? [
+                    { label: t("cv.copy"), keys: "⌘C", run: () => copy() },
+                    { label: t("cv.cut"), keys: "⌘X", run: () => copy(selIds, true) },
+                  ]
+                : []),
+              { label: t("cv.paste"), keys: "⌘V", run: () => void pasteFromButton() },
+              ...(selEls.length
+                ? [
+                    { label: t("cv.duplicate"), keys: "⌘D", run: () => duplicate() },
+                    "-" as const,
+                    ...(multi && !groupedSel ? [{ label: t("cv.group"), keys: "⌘G", run: group }] : []),
+                    ...(selEls.some((e) => e.group) ? [{ label: t("cv.ungroup"), keys: "⇧⌘G", run: ungroup }] : []),
+                    { label: selEls.every((e) => e.lock) ? t("cv.unlock") : t("cv.lock"), keys: "⇧⌘L", run: () => toggleLock() },
+                    "-" as const,
+                    { label: t("cv.front"), run: () => restack(selIds, true) },
+                    { label: t("cv.back"), run: () => restack(selIds, false) },
+                    ...(multi
+                      ? [
+                          "-" as const,
+                          { label: t("cv.alignL"), run: () => align("l") },
+                          { label: t("cv.alignC"), run: () => align("c") },
+                          { label: t("cv.alignR"), run: () => align("r") },
+                          { label: t("cv.alignT"), run: () => align("t") },
+                          { label: t("cv.alignM"), run: () => align("m") },
+                          { label: t("cv.alignB"), run: () => align("b") },
+                        ]
+                      : []),
+                  ]
+                : []),
+              "-" as const,
+              { label: t("cv.selectAll"), keys: "⌘A", run: () => setSelIds(cur.els.map((x) => x.id)) },
+              ...(selEls.length ? ["-" as const, { label: t("cv.delete"), keys: "⌫", run: () => remove(), danger: true }] : []),
+            ]}
+          />,
+          document.body,
+        )}
       {band && createPortal(<div className="pointer-events-none fixed z-[200] border border-[#7c3aed] bg-[#7c3aed]/10" style={{ left: band.l, top: band.t, width: band.w, height: band.h }} />, document.body)}
       {(() => {
         const dockBody = (
@@ -1105,22 +1226,22 @@ export function CanvasEditor({
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-foreground pb-3">
               <span className="label-xs max-w-48 truncate">{multi ? t("cv.selected", { n: selEls.length }) : el ? layerName(el) : t("dock.page")}</span>
               {!el && !multi && <span className="text-xs text-muted-foreground">{t("dock.dblText")}</span>}
-              {el?.kind === "text" && (
+              {tEl && (
                 <>
                   <DockSelect
                     label={t("cv.font")}
-                    value={el.fontRole ? `role:${el.fontRole}` : (el.font ?? "")}
-                    onChange={(v) => pickFont(el, v)}
-                    options={el.font || el.fontRole ? fontOptions(el) : [{ v: "", label: t("cv.font") }, ...fontOptions(el)]}
+                    value={tEl.fontRole ? `role:${tEl.fontRole}` : (tEl.font ?? "")}
+                    onChange={pickFontSel}
+                    options={tEl.font || tEl.fontRole ? fontOptions(tEl) : [{ v: "", label: t("cv.font") }, ...fontOptions(tEl)]}
                   />
                   <DockSelect
                     label={t("dock.weight")}
-                    value={String(el.weight ?? 500)}
-                    onChange={(v) => patchEl(el.id, { weight: Number(v) })}
+                    value={String(tEl.weight ?? 500)}
+                    onChange={(v) => patchSel(() => ({ weight: Number(v) }), tIds)}
                     options={WEIGHTS.map(([w, n]) => ({ v: String(w), label: n }))}
                   />
-                  <DockSize value={el.size ?? 48} onLive={(v) => live(el.id, { size: v })} onCommit={settle} onSet={(v) => patchEl(el.id, { size: v })} />
-                  <DockSlider className="max-w-60" label={t("dock.leading")} value={el.lh ?? 1.1} min={0.6} max={2.4} format={(v) => v.toFixed(2)} onLive={(v) => live(el.id, { lh: v })} onCommit={settle} />
+                  <DockSize value={tEl.size ?? 48} onLive={(v) => liveFn(tIds, sizeTo(v))} onCommit={settle} onSet={(v) => patchSel(sizeTo(v), tIds)} />
+                  <DockSlider className="max-w-60" label={t("dock.leading")} value={tEl.lh ?? 1.1} min={0.6} max={2.4} format={(v) => v.toFixed(2)} onLive={(v) => live(tIds, { lh: v })} onCommit={settle} />
                 </>
               )}
               <span className="ml-auto flex items-center gap-5 text-xs">
@@ -1134,30 +1255,30 @@ export function CanvasEditor({
             </div>
             {dockOpen && (
               <div>
-                {el?.kind === "text" && (
+                {tEl && (
                   <DockRow
                     id="text"
-                    label={t("cv.text")}
+                    label={multi ? `${t("cv.text")} · ${tIds.length}` : t("cv.text")}
                     aside={
                       <>
-                        <DockAction onClick={applyTextAll} title={t("dock.applyAllHint")}>{t("dock.applyAll")}</DockAction>
-                        <DockAction onClick={() => patchEl(el.id, { tracking: undefined, lh: undefined, italic: undefined, upper: undefined, stroke: undefined, weight: undefined, align: undefined })}>{t("dock.resetAll")}</DockAction>
+                        {!multi && <DockAction onClick={applyTextAll} title={t("dock.applyAllHint")}>{t("dock.applyAll")}</DockAction>}
+                        <DockAction onClick={() => patchSel(() => ({ tracking: undefined, lh: undefined, italic: undefined, upper: undefined, stroke: undefined, weight: undefined, align: undefined }), tIds)}>{t("dock.resetAll")}</DockAction>
                       </>
                     }
                     more={
                       <>
-                        <DockSlider className="max-w-80" label={t("dock.tracking")} value={el.tracking ?? 0} min={-0.1} max={0.5} step={0.005} format={(v) => v.toFixed(3)} onLive={(v) => live(el.id, { tracking: v || undefined })} onCommit={settle} />
+                        <DockSlider className="max-w-80" label={t("dock.tracking")} value={tEl.tracking ?? 0} min={-0.1} max={0.5} step={0.005} format={(v) => v.toFixed(3)} onLive={(v) => live(tIds, { tracking: v || undefined })} onCommit={settle} />
                         <span className="flex items-center gap-2 text-xs">
                           <span className="text-muted-foreground">{t("cv.bgColor")}</span>
-                          {swatches((c) => patchEl(el.id, { bg: c || undefined }), el.bg, true)}
+                          {swatches((c) => patchSel(() => ({ bg: c || undefined }), tIds), tEl.bg, true)}
                         </span>
                       </>
                     }
                   >
                     <DockPick
                       label={t("cv.align")}
-                      value={el.align ?? "left"}
-                      onPick={(v) => patchEl(el.id, { align: v === "left" ? undefined : v })}
+                      value={tEl.align ?? "left"}
+                      onPick={(v) => patchSel(() => ({ align: v === "left" ? undefined : v }), tIds)}
                       options={[
                         { v: "left", label: <AlignLeft />, title: "←" },
                         { v: "center", label: <AlignCenter />, title: "↔" },
@@ -1165,12 +1286,12 @@ export function CanvasEditor({
                       ]}
                     />
                     <DockSep />
-                    <DockPick label={t("cv.upper")} value={el.upper ? "up" : "no"} onPick={(v) => patchEl(el.id, { upper: v === "up" || undefined })} options={[{ v: "no", label: t("dock.normal") }, { v: "up", label: t("dock.caps") }]} />
+                    <DockPick label={t("cv.upper")} value={tEl.upper ? "up" : "no"} onPick={(v) => patchSel(() => ({ upper: v === "up" || undefined }), tIds)} options={[{ v: "no", label: t("dock.normal") }, { v: "up", label: t("dock.caps") }]} />
                     <DockSep />
                     <DockToggles
                       items={[
-                        { label: t("cv.italic"), on: !!el.italic, onClick: () => patchEl(el.id, { italic: !el.italic || undefined }) },
-                        { label: t("cv.outline"), on: !!el.stroke, onClick: () => patchEl(el.id, { stroke: !el.stroke || undefined }) },
+                        { label: t("cv.italic"), on: !!tEl.italic, onClick: () => patchSel(() => ({ italic: !tEl.italic || undefined }), tIds) },
+                        { label: t("cv.outline"), on: !!tEl.stroke, onClick: () => patchSel(() => ({ stroke: !tEl.stroke || undefined }), tIds) },
                       ]}
                     />
                   </DockRow>
@@ -1273,25 +1394,25 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
-                {el && isLine(el) && (
-                  <DockRow id="line" label={t("cv.line")}>
+                {lEl && (
+                  <DockRow id="line" label={multi ? `${t("cv.line")} · ${lIds.length}` : t("cv.line")}>
                     <DockSlider
                       className="max-w-80"
                       label={t("dock.thickness")}
-                      value={lineW(el)}
-                      min={el.kind === "box" ? 1 : 0.25}
-                      max={el.kind === "box" ? 60 : 24}
-                      step={el.kind === "box" ? 1 : 0.25}
+                      value={lineW(lEl)}
+                      min={lEl.kind === "box" ? 1 : 0.25}
+                      max={lEl.kind === "box" ? 60 : 24}
+                      step={lEl.kind === "box" ? 1 : 0.25}
                       format={(v) => `${v}px`}
-                      onLive={(v) => live(el.id, withLineW(el, v))}
+                      onLive={(v) => liveFn(lIds, (e) => withLineW(e, v))}
                       onCommit={settle}
                     />
                     <DockSep />
                     <DockPick
                       label={t("dock.thickness")}
-                      value={String(lineW(el))}
-                      onPick={(v) => patchEl(el.id, withLineW(el, Number(v)))}
-                      options={(el.kind === "box" ? [1, 2, 4, 8, 16] : [0.5, 1, 2, 4, 8]).map((n) => ({ v: String(n), label: String(n) }))}
+                      value={String(lineW(lEl))}
+                      onPick={(v) => patchSel((e) => withLineW(e, Number(v)), lIds)}
+                      options={(lEl.kind === "box" ? [1, 2, 4, 8, 16] : [0.5, 1, 2, 4, 8]).map((n) => ({ v: String(n), label: String(n) }))}
                     />
                   </DockRow>
                 )}
