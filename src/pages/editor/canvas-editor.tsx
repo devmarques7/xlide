@@ -31,7 +31,32 @@ export type DeckKit = {
   fromDeck: () => void;
 };
 const ROLE_KEY = { heading: "id.heading", body: "id.body", accent: "id.accentFont" } as const;
-type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl; starts: CanvasEl[] };
+type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; id: string; px: number; py: number; start: CanvasEl; starts: CanvasEl[]; lines?: SnapLines };
+/* Linhas sugestivas: bordas e centros da página, margens e de cada outro item. Ao arrastar, o item
+   encaixa na mais próxima e uma linha mostra com quem ele está alinhado (acima, abaixo, ao lado). */
+type SnapLine = { at: number; from: number; to: number };
+type SnapLines = { xs: SnapLine[]; ys: SnapLine[] };
+type Guide = { v?: { at: number; from: number; to: number }; h?: { at: number; from: number; to: number } };
+function snapLines(els: CanvasEl[], skip: Set<string>, W: number, H: number): SnapLines {
+  const xs: SnapLine[] = [0, W / 2, W, 48, W - 48].map((at) => ({ at, from: 0, to: H }));
+  const ys: SnapLine[] = [0, H / 2, H, 64, H - 64].map((at) => ({ at, from: 0, to: W }));
+  for (const o of els) {
+    if (skip.has(o.id) || o.rot) continue;
+    for (const at of [o.x, o.x + o.w / 2, o.x + o.w]) xs.push({ at, from: o.y, to: o.y + o.h });
+    for (const at of [o.y, o.y + o.h / 2, o.y + o.h]) ys.push({ at, from: o.x, to: o.x + o.w });
+  }
+  return { xs, ys };
+}
+/** A linha mais próxima de alguma das bordas (edge = posição da borda, off = distância dela até o início do item). */
+function nearestLine(edges: readonly (readonly [number, number])[], lines: SnapLine[], tol: number) {
+  let best: { line: SnapLine; off: number; d: number } | null = null;
+  for (const [edge, off] of edges)
+    for (const line of lines) {
+      const d = Math.abs(edge - line.at);
+      if (d <= tol && (!best || d < best.d)) best = { line, off, d };
+    }
+  return best;
+}
 /** Bounding box of several elements (page px). */
 const bbox = (els: CanvasEl[]) => {
   const x = Math.min(...els.map((e) => e.x));
@@ -104,7 +129,6 @@ function CanvasMenu({ at, items, onClose }: { at: { x: number; y: number }; item
 }
 
 const HANDLES: Drag["mode"][] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
-const SNAP = 10;
 
 /* Clipboard shared by every slide (and kept in this browser), so an element copied on one page pastes on another. */
 const CLIP_KEY = "xlide.canvasClip";
@@ -262,13 +286,13 @@ export function CanvasEditor({
     if (selIds.length) setPageSel(false);
   }, [selIds]);
   const [draft, setDraft] = useState<SlideCanvas | null>(null);
-  const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
+  const [guides, setGuides] = useState<Guide>({});
   const drag = useRef<Drag | null>(null);
   const pasteKey = useRef(0);
   const downAt = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   /* arrastar: no máximo um redesenho por quadro da tela */
-  const pendingMove = useRef<{ clientX: number; clientY: number; shiftKey: boolean } | null>(null);
-  const moveRef = useRef<(e: { clientX: number; clientY: number; shiftKey: boolean }) => void>(() => {});
+  const pendingMove = useRef<{ clientX: number; clientY: number; shiftKey: boolean; altKey?: boolean } | null>(null);
+  const moveRef = useRef<(e: { clientX: number; clientY: number; shiftKey: boolean; altKey?: boolean }) => void>(() => {});
   const past = useRef<SlideCanvas[]>([]);
   const future = useRef<SlideCanvas[]>([]);
   const fileIn = useRef<HTMLInputElement>(null);
@@ -651,7 +675,7 @@ export function CanvasEditor({
     }
     (e.target as Element).setPointerCapture?.(e.pointerId);
   };
-  const moveTo = (e: { clientX: number; clientY: number; shiftKey: boolean }) => {
+  const moveTo = (e: { clientX: number; clientY: number; shiftKey: boolean; altKey?: boolean }) => {
     const d = drag.current;
     if (!d) return;
     // um clique com a mão tremendo não vira arrasto (nem grava o deck): só depois de 3 px
@@ -665,7 +689,13 @@ export function CanvasEditor({
     const dy = p.y - d.py;
     const s = d.start;
     let { x, y, w, h } = s;
-    const g: { x?: number; y?: number } = {};
+    const g: Guide = {};
+    // tolerância de ~8 px na tela, seja qual for o zoom; segure Alt para mover livre, sem encaixar
+    const tol = Math.max(3, 8 / (fit.k || 1));
+    d.lines ??= snapLines(canvas.els, new Set(d.starts.map((x) => x.id)), CANVAS_W, CANVAS_H);
+    const L = e.altKey ? { xs: [], ys: [] } : d.lines;
+    /** Linha que vai do item até o item com quem ele se alinhou (só o trecho entre eles). */
+    const span = (line: SnapLine, a: number, b: number) => ({ at: line.at, from: Math.min(line.from, a), to: Math.max(line.to, b) });
     if (d.mode === "move") {
       // the whole selection moves as one box; it snaps by its outer edges and centre
       const b = bbox(d.starts);
@@ -673,10 +703,12 @@ export function CanvasEditor({
       h = b.h;
       x = b.x + dx;
       y = b.y + dy;
-      const xs = [[x, 0], [x + w / 2, w / 2], [x + w, w]] as const;
-      for (const [edge, off] of xs) for (const target of [0, CANVAS_W / 2, CANVAS_W, 48, CANVAS_W - 48]) if (Math.abs(edge - target) < SNAP) ((x = target - off), (g.x = target));
-      const ys = [[y, 0], [y + h / 2, h / 2], [y + h, h]] as const;
-      for (const [edge, off] of ys) for (const target of [0, CANVAS_H / 2, CANVAS_H, 64]) if (Math.abs(edge - target) < SNAP) ((y = target - off), (g.y = target));
+      const sx = nearestLine([[x, 0], [x + w / 2, w / 2], [x + w, w]], L.xs, tol);
+      if (sx) x = sx.line.at - sx.off;
+      const sy = nearestLine([[y, 0], [y + h / 2, h / 2], [y + h, h]], L.ys, tol);
+      if (sy) y = sy.line.at - sy.off;
+      if (sx) g.v = span(sx.line, y, y + h);
+      if (sy) g.h = span(sy.line, x, x + w);
       const ox = Math.round(x - b.x);
       const oy = Math.round(y - b.y);
       const moved = new Map(d.starts.map((st) => [st.id, st]));
@@ -692,6 +724,25 @@ export function CanvasEditor({
       if (d.mode.includes("s")) h = Math.max(mh, s.h + dy);
       if (d.mode.includes("w")) ((w = Math.max(mw, s.w - dx)), (x = s.x + s.w - w));
       if (d.mode.includes("n")) ((h = Math.max(mh, s.h - dy)), (y = s.y + s.h - h));
+      // a borda que está sendo puxada encaixa nas linhas dos outros itens
+      if (!(keep && d.mode.length === 2)) {
+        if (d.mode.includes("e")) {
+          const m = nearestLine([[x + w, 0]], L.xs, tol);
+          if (m) ((w = Math.max(mw, m.line.at - x)), (g.v = span(m.line, y, y + h)));
+        }
+        if (d.mode.includes("w")) {
+          const m = nearestLine([[x, 0]], L.xs, tol);
+          if (m) ((w = Math.max(mw, x + w - m.line.at)), (x = m.line.at), (g.v = span(m.line, y, y + h)));
+        }
+        if (d.mode.includes("s")) {
+          const m = nearestLine([[y + h, 0]], L.ys, tol);
+          if (m) ((h = Math.max(mh, m.line.at - y)), (g.h = span(m.line, x, x + w)));
+        }
+        if (d.mode.includes("n")) {
+          const m = nearestLine([[y, 0]], L.ys, tol);
+          if (m) ((h = Math.max(mh, y + h - m.line.at)), (y = m.line.at), (g.h = span(m.line, x, x + w)));
+        }
+      }
       if (keep && d.mode.length === 2) {
         const r = s.w / s.h;
         if (w / h > r) w = h * r;
@@ -1002,7 +1053,7 @@ export function CanvasEditor({
           onPointerMove={(e) => {
             if (!drag.current) return;
             const first = !pendingMove.current;
-            pendingMove.current = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+            pendingMove.current = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, altKey: e.altKey };
             if (first)
               requestAnimationFrame(() => {
                 const ev = pendingMove.current;
@@ -1208,8 +1259,9 @@ export function CanvasEditor({
                   })()}
                 </>
               )}
-              {guides.x != null && <div className="pointer-events-none absolute top-0 bottom-0" style={{ left: guides.x, width: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
-              {guides.y != null && <div className="pointer-events-none absolute right-0 left-0" style={{ top: guides.y, height: 2 / k, background: "#e5322d", zIndex: 100001 }} />}
+              {/* linhas sugestivas: do item até quem está alinhado com ele (bordas e centros) */}
+              {guides.v && <div className="pointer-events-none absolute" style={{ left: guides.v.at - 0.5 / k, top: guides.v.from, height: Math.max(1, guides.v.to - guides.v.from), width: 1 / k, background: "#ff2d87", zIndex: 100001 }} />}
+              {guides.h && <div className="pointer-events-none absolute" style={{ top: guides.h.at - 0.5 / k, left: guides.h.from, width: Math.max(1, guides.h.to - guides.h.from), height: 1 / k, background: "#ff2d87", zIndex: 100001 }} />}
             </div>
           )}
         </div>
