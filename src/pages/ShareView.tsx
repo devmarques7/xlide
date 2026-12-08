@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowDownToLine, ChevronLeft, ChevronRight, LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
+import { ArrowDownToLine, Maximize2, RotateCw, ChevronLeft, ChevronRight, LayoutGrid, Loader2, LogOut, MessageSquare, MoreHorizontal, Network, Pencil, Presentation as PresentationIcon, Share2, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { layoutBoard, normalizeBoard, type Board } from "../../shared/board.js";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { ShareTracker, clickLabel, type ShareArea } from "@/lib/share-track";
 import { tx, type Locale, type Presentation, type Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DeckLook } from "@/slides/look";
-import { CanvasPoster, VideoModeCtx } from "@/slides/canvas";
+import { CanvasPoster, DeskOnlyCtx, VideoModeCtx } from "@/slides/canvas";
 import { SlideView } from "@/slides/SlideView";
 import { BoardCanvas } from "@/pages/Board";
 import type { TKey } from "@/lib/i18n";
@@ -30,7 +30,7 @@ type Perm = "view" | "comment" | "edit";
 interface Meta { id: string; title: string; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
-  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
+  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: Locale | null; tour?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
   me: { email: string; name: string | null; guest_id: string | null; team: boolean };
   reshare_link: string | null;
   decks: Presentation[];
@@ -386,7 +386,17 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   const deck = shownDeck(data.decks[deckIx]);
   const full = data.decks[deckIx];
   const [myLang, setMyLang] = useState<Locale | null>(null);
-  const lang: Locale = myLang ?? (deck?.languages.includes(locale) ? locale : deck?.defaultLanguage) ?? "pt";
+  // língua: a que o cliente escolheu → a padrão do link → a do aparelho → a principal do deck
+  const lang: Locale = myLang ?? (s.default_lang && deck?.languages.includes(s.default_lang) ? s.default_lang : null) ?? (deck?.languages.includes(locale) ? locale : deck?.defaultLanguage) ?? "pt";
+  // só na horizontal: no celular em pé, pede para girar (ou "ver assim mesmo")
+  const landscape = !!s.landscape_only;
+  const portrait = useMq("(orientation: portrait) and (max-width: 900px)");
+  const [rotateOk, setRotateOk] = useState(() => ss.get(`xlide.share.rotate.${s.id}`) === "1");
+  const gate = landscape && tab === "deck" && portrait && !rotateOk && !!deck;
+  // tutorial na primeira vez (por link e aparelho)
+  const tourKey = `xlide.share.tour.${s.id}`;
+  const [tour, setTour] = useState<"ask" | number | null>(() => (s.tour !== false && !localStorage.getItem(tourKey) ? "ask" : null));
+  const endTour = () => { localStorage.setItem(tourKey, "1"); setTour(null); };
 
   // board: quem edita usa o board vivo (salva pelo link); os outros, o board filtrado do link
   const live = useBoard(perm === "edit" && data.board ? data.board.id : undefined);
@@ -542,6 +552,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
               deckIx={deckIx}
               setDeckIx={(i) => { tracker.setSlide(null); setDeckIx(i); }}
               lang={lang}
+              landscape={landscape}
               immersive={immersive}
               hidden={hidden}
               canComment={perm !== "view"}
@@ -626,6 +637,98 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
           )}
         </nav>
       )}
+      {gate && (
+        <RotateGate
+          onFull={() => { document.documentElement.requestFullscreen?.().then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.("landscape")).catch(() => {}); }}
+          onAnyway={() => { ss.set(`xlide.share.rotate.${s.id}`, "1"); setRotateOk(true); }}
+        />
+      )}
+      {!gate && tour !== null && (
+        <ShareTour
+          step={tour}
+          steps={[
+            ["share.tour.swipeT", "share.tour.swipe"],
+            ["share.tour.tapT", "share.tour.tap"],
+            ["share.tour.zoomT", "share.tour.zoom"],
+            ...(deck && deck.languages.length > 1 ? ([["share.tour.langT", "share.tour.lang"]] as [TKey, TKey][]) : []),
+            ...(perm !== "view" ? ([["share.tour.commentT", "share.tour.comment"]] as [TKey, TKey][]) : []),
+            ...(tabs.length > 1 ? ([["share.tour.areasT", "share.tour.areas"]] as [TKey, TKey][]) : []),
+            ...(s.allow_download ? ([["share.tour.pdfT", "share.tour.pdf"]] as [TKey, TKey][]) : []),
+          ]}
+          onStep={setTour}
+          onEnd={() => { tracker.mark("open", "deck", typeof tour === "number" ? "tour" : "tour-skip"); endTour(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function useMq(q: string) {
+  const [n, setN] = useState(() => typeof matchMedia !== "undefined" && matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const f = () => setN(m.matches);
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, [q]);
+  return n;
+}
+
+/** "Só na horizontal" no celular em pé: pede para girar; tela cheia tenta travar deitado (Android); "ver assim mesmo" mostra o 16:9 pequeno. */
+function RotateGate({ onFull, onAnyway }: { onFull: () => void; onAnyway: () => void }) {
+  const { t } = usePrefs();
+  return (
+    <div data-share-chrome className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-6 bg-background px-8 text-center">
+      <div aria-hidden className="relative h-24 w-14 animate-[xlide-rotate_2.4s_ease-in-out_infinite] border-2 border-foreground">
+        <span className="absolute inset-x-4 bottom-1.5 h-0.5 bg-foreground" />
+      </div>
+      <style>{`@keyframes xlide-rotate{0%,25%{transform:rotate(0)}55%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}`}</style>
+      <div className="space-y-2">
+        <h2 className="text-2xl font-medium">{t("share.rotate.title")}</h2>
+        <p className="mx-auto max-w-xs text-sm text-muted-foreground">{t("share.rotate.body")}</p>
+      </div>
+      <div className="flex w-full max-w-xs flex-col gap-2">
+        {typeof document.documentElement.requestFullscreen === "function" && (
+          <Button className="h-12" onClick={onFull}><Maximize2 /> {t("share.rotate.full")}</Button>
+        )}
+        <Button variant="ghost" className="h-12" onClick={onAnyway}><RotateCw /> {t("share.rotate.anyway")}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Tutorial da primeira vez: pergunta se quer ver; "Pular" sai a qualquer momento, "Próximo" vai passo a passo. */
+function ShareTour({ step, steps, onStep, onEnd }: { step: "ask" | number; steps: [TKey, TKey][]; onStep: (s: number) => void; onEnd: () => void }) {
+  const { t } = usePrefs();
+  const i = step === "ask" ? -1 : step;
+  const last = i === steps.length - 1;
+  return (
+    <div data-share-chrome className="absolute inset-0 z-50 flex items-end justify-center bg-black/55 p-3 backdrop-blur-[2px] sm:items-center" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
+      <div role="dialog" aria-modal className="w-full max-w-md border border-border bg-background p-5 text-foreground shadow-xl">
+        {i < 0 ? (
+          <>
+            <p className="text-lg font-medium leading-snug">{t("share.tour.ask")}</p>
+            <div className="mt-5 flex gap-2">
+              <Button variant="outline" className="h-12 flex-1" onClick={onEnd}>{t("share.tour.skip")}</Button>
+              <Button className="h-12 flex-1" onClick={() => onStep(0)}>{t("share.tour.start")}</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={mono} className="text-muted-foreground">{String(i + 1).padStart(2, "0")} / {String(steps.length).padStart(2, "0")}</div>
+            <h3 className="mt-2 text-xl font-medium">{t(steps[i][0])}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{t(steps[i][1])}</p>
+            <div className="mt-4 flex gap-1" aria-hidden>
+              {steps.map((_, k) => <span key={k} className={cn("h-0.5 flex-1", k <= i ? "bg-foreground" : "bg-border")} />)}
+            </div>
+            <div className="mt-5 flex gap-2">
+              {!last && <Button variant="ghost" className="h-12" onClick={onEnd}>{t("share.tour.skip")}</Button>}
+              {i > 0 && <Button variant="outline" className="h-12" onClick={() => onStep(i - 1)}><ChevronLeft /></Button>}
+              <Button className="h-12 flex-1" onClick={() => (last ? onEnd() : onStep(i + 1))}>{t(last ? "share.tour.done" : "share.tour.next")}</Button>
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -634,8 +737,8 @@ function slideName(s: Slide, i: number, lang: Locale, fb: Locale) {
   return tx(s.title, lang, fb) || tx(s.eyebrow, lang, fb) || `Slide ${i + 1}`;
 }
 
-function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hidden, canComment, onSlide, onComment }: {
-  deck: Presentation; full: Presentation; decks: Presentation[]; deckIx: number; setDeckIx: (i: number) => void; lang: Locale; immersive: boolean; hidden: boolean; canComment: boolean;
+function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, landscape, immersive, hidden, canComment, onSlide, onComment }: {
+  deck: Presentation; full: Presentation; decks: Presentation[]; deckIx: number; setDeckIx: (i: number) => void; lang: Locale; landscape?: boolean; immersive: boolean; hidden: boolean; canComment: boolean;
   onSlide: (ref: string, label: string) => void; onComment: (ref: string, label: string) => void;
 }) {
   const { t } = usePrefs();
@@ -643,8 +746,9 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
   const fb = deck.defaultLanguage;
   const onSlideRef = useRef(onSlide);
   onSlideRef.current = onSlide;
-  const narrow = useNarrow();
-  const phone = usePhone();
+  // só na horizontal: o slide 16:9 como foi feito, passando para o lado, em qualquer aparelho
+  const narrow = useNarrow() && !landscape;
+  const phone = usePhone() && !landscape;
   // tela cheia: celular passa na vertical; tablet e desktop passam para o lado
   const across = immersive && !phone;
   const go = useCallback((dir: number) => {
@@ -723,7 +827,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
   );
 
   return (
-    <>
+    <DeskOnlyCtx.Provider value={!!landscape}>
       {immersive && chips}
     {across &&
       // setas nas laterais (somem junto com os controles)
@@ -822,7 +926,7 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, immersive, hid
         );
       })}
     </div>
-    </>
+    </DeskOnlyCtx.Provider>
   );
 }
 

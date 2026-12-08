@@ -12,6 +12,8 @@ export const CANVAS_H = 1080;
 /** The phone page (a slide's own phone layout). */
 export const PHONE_W = 1080;
 export const PHONE_H = 1920;
+/** "Só na horizontal" (link do cliente): mostra sempre a página 1920×1080, nunca o pôster nem a página do celular. */
+export const DeskOnlyCtx = createContext(false);
 /** Phone-shaped box: what gets the poster (automatic) or the slide's own phone page. */
 export const phoneBox = (w: number, h: number) => w / h < 0.9 || w < 640;
 
@@ -352,7 +354,8 @@ export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: {
   const [ref, fit] = useCanvasFit<HTMLDivElement>();
   useEffect(() => canvasFonts(canvas), [canvas]);
   // Live on a tall or narrow screen (phone, tablet upright): re-lay the page out as a poster that fills the screen.
-  const flow = responsive && fit.w > 0 && phoneBox(fit.w, fit.h);
+  const deskOnly = useContext(DeskOnlyCtx);
+  const flow = responsive && !deskOnly && fit.w > 0 && phoneBox(fit.w, fit.h);
   return (
     <div ref={ref} className={flow ? "xs-art xs-art-flow" : "xs-art"}>
       {flow && canvas.phone && <PhonePage phone={canvas.phone} lang={lang} fallback={fallback} w={fit.w} h={fit.h} />}

@@ -35,7 +35,8 @@ function fields(a, creating) {
   if (a.client !== undefined) row.client = String(a.client || "").trim().slice(0, 80) || null;
   if (a.board_id !== undefined) row.board_id = a.board_id || null;
   if (a.deck_ids !== undefined) row.deck_ids = (Array.isArray(a.deck_ids) ? a.deck_ids : [a.deck_ids]).filter(Boolean).map(String).slice(0, 20);
-  for (const k of ["show_deck", "show_map", "show_mood", "allow_reshare", "allow_download"]) if (a[k] !== undefined) row[k] = !!a[k];
+  for (const k of ["show_deck", "show_map", "show_mood", "allow_reshare", "allow_download", "landscape_only", "tour"]) if (a[k] !== undefined) row[k] = !!a[k];
+  if (a.default_lang !== undefined) row.default_lang = ["pt", "en", "nl"].includes(a.default_lang) ? a.default_lang : null;
   if (a.permission !== undefined) { if (!PERMS.includes(a.permission)) throw new Error("permission: view, comment ou edit"); row.permission = a.permission; }
   if (a.days !== undefined) row.expires_at = daysToDate(a.days);
   else if (a.expires_at !== undefined) row.expires_at = a.expires_at || null;
@@ -221,7 +222,7 @@ async function guestRoute(req, res) {
     const board = s.board_id && (s.show_map || s.show_mood || s.permission === "edit") ? filterBoard(await boardStoreSb.get(s.board_id).catch(() => null), s) : null;
     const comments = s.permission !== "view" ? await rest(`xlide_share_comments?select=id,author_name,author_email,area,ref,label,body,created_at,resolved_at&share_id=eq.${enc(id)}&order=created_at.asc`) : [];
     return res.json({
-      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
+      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
       me: { email: adm.user.email, name: adm.user.name, guest_id: gid, team },
       reshare_link: s.allow_reshare && gid ? `${originOf(req)}/c/${s.id}?de=${gid}` : null,
       decks, board, comments,
@@ -319,6 +320,9 @@ const shareProps = {
   emails: { type: "array", items: { type: "string" }, description: "Só estes e-mails entram (vazio = qualquer pessoa com o link, sempre com login Google)." },
   allow_reshare: { type: "boolean", description: "O cliente pode repassar: ganha um link próprio e quem entra por ele fica registrado como convidado dele." },
   allow_download: { type: "boolean", description: "O cliente pode baixar o PDF dos decks (na língua escolhida) e compartilhar o link pelo celular." },
+  landscape_only: { type: "boolean", description: "Só na horizontal: o cliente vê os slides como foram feitos (página 16:9 do desktop, nunca o layout de celular). No celular em pé aparece um aviso para girar o telefone (com 'ver assim mesmo'). Use quando o deck não tem layout de celular ou quando ele deve ser visto exatamente como produzido." },
+  default_lang: { type: "string", enum: ["pt", "en", "nl"], description: "Língua em que a apresentação abre para o cliente (ele ainda pode trocar). Sem ela: a língua do aparelho, se o deck tiver; senão a principal do deck." },
+  tour: { type: "boolean", description: "Tutorial rápido na primeira vez que o cliente abre (botões e navegação; ele pode pular ou ir passo a passo). Padrão: true." },
 };
 export const SHARE_TOOLS = [
   { name: "share_project", description: "Cria um link para o cliente ver o projeto (/c/<id>): decks escolhidos + mapa mental e/ou moodboard do board, com permissão (ver, comentar, editar), validade em dias, código opcional, e-mails permitidos e se ele pode repassar. Quem abre entra com o Google; o dono acompanha tudo em share_insights. Devolve o link e o código.", inputSchema: S(shareProps) },
@@ -331,7 +335,7 @@ export const isShareTool = (n) => NAMES.has(n);
 const mins = (ms) => Math.round((ms || 0) / 6000) / 10;
 export async function callShareTool(name, a = {}, origin = "") {
   if (!hasSupabase) throw new Error("Supabase não configurado.");
-  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, client: s.client || null, cover: `${origin}/api/x/sharecover?id=${s.id}`, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, insights: `${origin}/shares/${s.id}` };
+  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, client: s.client || null, cover: `${origin}/api/x/sharecover?id=${s.id}`, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, insights: `${origin}/shares/${s.id}` };
   switch (name) {
     case "share_project": return out(await createShare(a, currentActor()?.id));
     case "list_shares": return (await listShares(a)).map((s) => ({ ...out(s), people: s.people, last_seen: s.last_seen, comments: s.comments }));
