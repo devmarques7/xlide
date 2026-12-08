@@ -80,6 +80,54 @@ export interface BoardEmbed {
   onFocus?: (area: "map" | "mood", id: string, label: string) => void;
 }
 
+/* Mapa arrumado à mão com ramos fechados: as posições salvas são as do mapa todo aberto, então os cards
+   fechados ficavam longe uns dos outros. Aqui o espaço vazio ao longo da abertura dos ramos (x no mapa vertical,
+   y no horizontal) encolhe até um respiro fixo: fechados, os ramos ficam juntos; ao abrir um, os filhos dele
+   ocupam espaço e os vizinhos se afastam só o necessário, voltando às posições salvas com tudo aberto. */
+type SqueezeMap = Map<string, { x: number; y: number }> & { unsqueeze?: (x: number, y: number) => { x: number; y: number } };
+const SQUEEZE_GAP = 72;
+function squeezeArranged(board: Board, visible: Set<string>, sizes: Record<string, { w: number; h: number } | undefined>): SqueezeMap | null {
+  const shown = board.nodes.filter((n) => visible.has(n.id));
+  if (shown.length === board.nodes.length || shown.length < 2) return null;
+  const vertical = board.layout === "vertical";
+  const span = (n: BoardNode) => {
+    const w = n.w ?? sizes[n.id]?.w ?? NODE_W[n.kind] ?? 280;
+    const h = Math.max(n.h ?? 0, sizes[n.id]?.h ?? 160);
+    const a = vertical ? n.x ?? 0 : n.y ?? 0;
+    return [a, a + (vertical ? w : h)] as const;
+  };
+  // intervalos ocupados na abertura, unidos; cada vão maior que o respiro encolhe até ele
+  const iv = shown.map(span).sort((p, q) => p[0] - q[0]);
+  const cuts: { at: number; removed: number }[] = []; // a partir de `at` (posição salva), tira `removed`
+  let end = iv[0][1];
+  let removed = 0;
+  for (const [a, b] of iv.slice(1)) {
+    if (a - end > SQUEEZE_GAP) {
+      removed += a - end - SQUEEZE_GAP;
+      cuts.push({ at: a, removed });
+    }
+    end = Math.max(end, b);
+  }
+  if (!cuts.length) return null;
+  const squeeze = (v: number) => {
+    let r = 0;
+    for (const c of cuts) if (v >= c.at) r = c.removed;
+    return v - r;
+  };
+  const unsq = (v: number) => {
+    let r = 0;
+    for (const c of cuts) if (v >= c.at - c.removed) r = c.removed;
+    return v + r;
+  };
+  const out: SqueezeMap = new Map();
+  for (const n of shown) {
+    const x = n.x ?? 0, y = n.y ?? 0;
+    out.set(n.id, vertical ? { x: squeeze(x), y } : { x, y: squeeze(y) });
+  }
+  out.unsqueeze = (x, y) => (vertical ? { x: unsq(x), y } : { x, y: unsq(y) });
+  return out;
+}
+
 export function BoardCanvas({ original, role, embed }: { original: Board; role: Role; embed?: BoardEmbed }) {
   const { t, locale, setLocale } = usePrefs();
   const owner = role === "owner";
@@ -336,7 +384,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
    * its cards need (measured sizes), so the map stays as close together as possible.
    */
   const compact = useMemo(() => {
-    if (original.arranged) return null;
+    if (original.arranged) return squeezeArranged(board, visible, sizes);
     const ns = board.nodes
       .filter((n) => visible.has(n.id))
       .map((n) => ({ ...n, x: undefined, y: undefined, ...(sizes[n.id] ? { w: n.w ?? sizes[n.id]!.w, h: Math.max(n.h ?? 0, sizes[n.id]!.h) } : {}) }));
@@ -346,6 +394,11 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   }, [original.arranged, board, visible, sizes]);
   /** Where a card sits now: the compact layout, else its saved position. */
   const at = (n: BoardNode) => compact?.get(n.id) ?? { x: n.x ?? 0, y: n.y ?? 0 };
+  /** Arrastar num mapa arrumado e encolhido: a posição salva é a da tela "desencolhida". */
+  const unsqueeze = (x: number, y: number) => {
+    const u = (compact as SqueezeMap | null)?.unsqueeze;
+    return u ? u(x, y) : { x, y };
+  };
   /** Saving a hand move freezes the compact layout first, so nothing jumps. */
   const freeze = (b: Board) => {
     if (!compact || b.arranged) return;
@@ -565,8 +618,16 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
         const n = b.nodes.find((x) => x.id === nid);
         b.arranged = true;
         if (n) {
-          n.x = Math.round((n.x ?? 0) + dx);
-          n.y = Math.round((n.y ?? 0) + dy);
+          // arrumado à mão e com ramos fechados: soma o arrasto à posição vista e volta para a escala salva
+          if (b.arranged && (compact as SqueezeMap | null)?.unsqueeze) {
+            const seen = at(n);
+            const p = unsqueeze(seen.x + dx, seen.y + dy);
+            n.x = Math.round(p.x);
+            n.y = Math.round(p.y);
+          } else {
+            n.x = Math.round((n.x ?? 0) + dx);
+            n.y = Math.round((n.y ?? 0) + dy);
+          }
         }
       });
       return;
