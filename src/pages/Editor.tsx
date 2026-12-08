@@ -1,6 +1,6 @@
 import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Sparkles, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { matchImages, uploadImage } from "@/lib/images";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -134,7 +134,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   const editLang = deck.languages.includes(lang) ? lang : deck.defaultLanguage;
   const index = Math.max(0, deck.slides.findIndex((s) => s.id === selected));
   const slide = deck.slides[index];
-  const analysis = useMemo(() => analyzeDeck(deck, editLang), [deck, editLang]);
+  // análise do deck (avisos das miniaturas) roda depois do clique, sem segurar a tela
+  const lazyDeck = useDeferredValue(deck);
+  const analysis = useMemo(() => analyzeDeck(lazyDeck, editLang), [lazyDeck, editLang]);
 
   useEffect(() => {
     if (!deck.slides.some((s) => s.id === selected)) setSelected(deck.slides[0]?.id);

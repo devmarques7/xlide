@@ -1,6 +1,6 @@
 import { fillBrandText } from "./brand-text";
 import { useLook } from "./look";
-import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, memo, type CSSProperties, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { tx, type CanvasEl, type Locale, type SlideCanvas } from "@/lib/types";
 import { CanvasFlow } from "./flow";
 import { loadFont } from "./fonts";
@@ -334,6 +334,9 @@ export function ElBody({ el, lang, fallback, editing }: { el: CanvasEl; lang: Lo
   if (el.kind === "html") return <div className="xs-cv-html" style={htmlInk(el)} dangerouslySetInnerHTML={{ __html: sanitize(fillBrandText(el.html ?? "", brand)) }} />;
   return null;
 }
+
+/** ElBody que só redesenha quando o próprio elemento muda (selecionar outro item não redesenha os demais). */
+export const ElBodyMemo = memo(ElBody, (a, b) => a.el === b.el && a.lang === b.lang && a.fallback === b.fallback && !a.editing && !b.editing);
 
 /** Loads every family a canvas uses: element fonts and font-family names inside html blocks. */
 export function canvasFonts(canvas?: SlideCanvas) {

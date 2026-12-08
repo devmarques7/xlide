@@ -4,7 +4,7 @@ import {
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ClipboardCopy, ClipboardPaste, Copy, Eye, EyeOff, GripVertical, MoreVertical, Trash2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -14,6 +14,11 @@ import type { Locale, Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SlideFrame } from "@/slides/SlideView";
 import { writeSystemClip } from "@/lib/xclip";
+
+/* Miniatura: só redesenha quando o próprio slide muda (com 60 slides, redesenhar todas a cada clique travava o editor). */
+const Preview = memo(function Preview({ slide, lang, fallback }: { slide: Slide; lang: Locale; fallback: Locale }) {
+  return <SlideFrame slide={slide} lang={lang} fallback={fallback} className={cn("pointer-events-none", slide.hidden && "opacity-35 grayscale")} />;
+});
 
 const CLIP = "xlide.slideclip";
 /** Copied slide (kept between decks and tabs). */
@@ -113,7 +118,8 @@ function SortableThumb({
   return (
     <li
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      // fora da tela o navegador não desenha a miniatura (lista longa rola leve)
+      style={{ transform: CSS.Transform.toString(transform), transition, contentVisibility: "auto", containIntrinsicSize: "auto 140px" }}
       className={cn("group relative w-40 shrink-0 lg:w-full", isDragging && "z-10 opacity-80")}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -142,7 +148,7 @@ function SortableThumb({
           {...attributes}
           {...listeners}
         >
-          <SlideFrame slide={slide} lang={lang} fallback={fallback} className={cn("pointer-events-none", slide.hidden && "opacity-35 grayscale")} />
+          <Preview slide={slide} lang={lang} fallback={fallback} />
           {slide.hidden && (
             <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-background/90 px-1.5 py-1 label-xs text-muted-foreground">
               <EyeOff className="size-3" /> {t("sl.hidden")}

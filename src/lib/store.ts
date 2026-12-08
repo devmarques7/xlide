@@ -67,13 +67,33 @@ export function builtinDeck(id: string) {
   return BUILTINS[id]?.();
 }
 
-function write(next: Presentation[]) {
-  cache = next;
+/* Gravar no localStorage = JSON de TODOS os decks (MBs) de forma síncrona: feito a cada clique travava o editor.
+   A memória (e a tela) atualizam na hora; o disco grava quando o navegador fica livre, e sempre antes de sair. */
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+function persist() {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = null;
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
     /* quota or disabled storage — keep in memory */
   }
+}
+function schedulePersist() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+    if (idle) idle(persist, { timeout: 2000 });
+    else persist();
+  }, 600);
+}
+window.addEventListener("pagehide", () => persistTimer && persist());
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && persistTimer && persist());
+
+function write(next: Presentation[]) {
+  cache = next;
+  schedulePersist();
   listeners.forEach((l) => l());
 }
 
@@ -85,7 +105,16 @@ function subscribe(l: Listener) {
 // Keep tabs in sync.
 window.addEventListener("storage", (e) => {
   if (e.key === KEY) {
-    cache = read();
+    // outra aba gravou: junta por deck, ficando com o mais novo (não perde o que esta aba ainda vai gravar)
+    const other = read();
+    if (persistTimer) {
+      const mine = new Map(cache.map((p) => [p.id, p]));
+      cache = other.map((p) => {
+        const m = mine.get(p.id);
+        return m && m.updatedAt > p.updatedAt ? m : p;
+      });
+      for (const m of mine.values()) if (!cache.some((p) => p.id === m.id) && (m.addedAt ?? m.createdAt ?? 0) > Date.now() - 60_000) cache.push(m);
+    } else cache = other;
     listeners.forEach((l) => l());
   }
 });

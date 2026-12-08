@@ -11,7 +11,7 @@ import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
 import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type Locale, type LText, type Presentation, type SlideCanvas } from "@/lib/types";
 import { cn, uid } from "@/lib/utils";
-import { boxStyle, embedCover, embedOf, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
+import { boxStyle, embedCover, embedOf, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBodyMemo as ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
 import { detachFonts, loadFont } from "@/slides/fonts";
 import { decodeClip, readSystemClip, writeSystemClip } from "@/lib/xclip";
 import { VideoTrim } from "./video-trim";
@@ -250,6 +250,10 @@ export function CanvasEditor({
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({});
   const drag = useRef<Drag | null>(null);
   const pasteKey = useRef(0);
+  const downAt = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  /* arrastar: no máximo um redesenho por quadro da tela */
+  const pendingMove = useRef<{ clientX: number; clientY: number; shiftKey: boolean } | null>(null);
+  const moveRef = useRef<(e: { clientX: number; clientY: number; shiftKey: boolean }) => void>(() => {});
   const past = useRef<SlideCanvas[]>([]);
   const future = useRef<SlideCanvas[]>([]);
   const fileIn = useRef<HTMLInputElement>(null);
@@ -624,15 +628,23 @@ export function CanvasEditor({
       const starts = cur.els.filter((x) => ids.includes(x.id) && !x.lock).map((x) => ({ ...x }));
       if (!starts.length) return;
       drag.current = { mode, id, px: p.x, py: p.y, start: { ...target }, starts };
+      downAt.current = { x: e.clientX, y: e.clientY, moved: false };
     } else {
       if (target.lock) return;
       drag.current = { mode, id, px: p.x, py: p.y, start: { ...target }, starts: [{ ...target }] };
+      downAt.current = { x: e.clientX, y: e.clientY, moved: true };
     }
     (e.target as Element).setPointerCapture?.(e.pointerId);
   };
-  const moveTo = (e: RPointerEvent) => {
+  const moveTo = (e: { clientX: number; clientY: number; shiftKey: boolean }) => {
     const d = drag.current;
     if (!d) return;
+    // um clique com a mão tremendo não vira arrasto (nem grava o deck): só depois de 3 px
+    const da = downAt.current;
+    if (da && !da.moved) {
+      if (Math.abs(e.clientX - da.x) < 3 && Math.abs(e.clientY - da.y) < 3) return;
+      da.moved = true;
+    }
     const p = toPage(e);
     const dx = p.x - d.px;
     const dy = p.y - d.py;
@@ -676,7 +688,9 @@ export function CanvasEditor({
     setGuides(g);
     setDraft({ ...canvas, els: canvas.els.map((el) => (el.id === d.id ? { ...el, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : el)) });
   };
+  moveRef.current = moveTo;
   const end = () => {
+    pendingMove.current = null;
     if (drag.current && draft) commit(draft);
     drag.current = null;
     setGuides({});
@@ -970,7 +984,17 @@ export function CanvasEditor({
             if (cropping || e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains("xs-cv")) return;
             addTextAt(e);
           }}
-          onPointerMove={moveTo}
+          onPointerMove={(e) => {
+            if (!drag.current) return;
+            const first = !pendingMove.current;
+            pendingMove.current = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
+            if (first)
+              requestAnimationFrame(() => {
+                const ev = pendingMove.current;
+                pendingMove.current = null;
+                if (ev) moveRef.current(ev);
+              });
+          }}
           onPointerUp={end}
           onPointerCancel={end}
           onDragOver={(e) => e.preventDefault()}

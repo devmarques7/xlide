@@ -1,5 +1,5 @@
 import type { BrandTextCtx } from "./brand-text";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { DEFAULT_ACCENT, tx, type BrandTheme, type DeckIdentity, type EntryAnim, type Locale, type MusicTrack, type Presentation, type Template } from "@/lib/types";
 
 /** Deck-level look shared by every slide: template, attention colour, meta line. */
@@ -40,7 +40,13 @@ export function lookOf(deck: Presentation | undefined, lang?: Locale): Look {
 }
 
 export function DeckLook({ deck, lang, children }: { deck: Presentation | undefined; lang?: Locale; children: ReactNode }) {
-  return <LookCtx.Provider value={lookOf(deck, lang)}>{children}</LookCtx.Provider>;
+  // só muda quando muda algo do visual do deck: editar um slide não redesenha todos os slides e miniaturas
+  const value = useMemo(
+    () => lookOf(deck, lang),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [deck?.template, deck?.accent, deck?.author, deck?.logo, deck?.theme, deck?.title, deck?.music, deck?.identity, deck?.entry, deck?.defaultLanguage, lang],
+  );
+  return <LookCtx.Provider value={value}>{children}</LookCtx.Provider>;
 }
 
 export const useLook = () => useContext(LookCtx);
