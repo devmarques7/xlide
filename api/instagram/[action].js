@@ -26,7 +26,7 @@ export default async function handler(req, res) {
   }
   if (action === "profile") {
     res.setHeader("Cache-Control", "no-store");
-    if (!igGraphConfigured()) return res.status(501).json({ error: "not_configured" });
+    if (!igGraphConfigured()) return res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600"), res.status(501).json({ error: "not_configured" });
     const user = String(req.query.user ?? "").toLowerCase();
     const key = `xlide:igp:${user}`;
     try {
