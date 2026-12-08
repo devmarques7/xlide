@@ -50,6 +50,7 @@ const NO_ENTRY = { style: "none" } as const;
 import { KitFontsPanel } from "./editor/kit-fonts";
 import { DEFAULT_VIEW, DevicesPanel, DeviceStage, type DeviceView } from "./editor/devices-panel";
 import { readSlideClip, SlideList, writeSlideClip } from "./editor/slide-list";
+import { decodeClip, readSystemClip } from "@/lib/xclip";
 import { detachFonts } from "@/slides/fonts";
 
 export default function Editor() {
@@ -256,6 +257,42 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  /* slide inteiro: ⌘/Ctrl+C sem elemento selecionado (ou com a página selecionada) copia o slide;
+     ⌘/Ctrl+V com um slide no clipboard (de qualquer navegador ou deck) cola depois do atual.
+     O canvas escuta no document, então já tratou elementos antes de chegar aqui. */
+  const copySlide = (s: Slide | undefined) => {
+    if (!s) return;
+    writeSlideClip(s.canvas ? { ...s, canvas: { ...s.canvas, els: detachFonts(s.canvas.els, deck.identity?.fonts) } } : s);
+    toast(t("editor.slideCopied"));
+  };
+  useEffect(() => {
+    const editable = (tg: EventTarget | null) => {
+      const el = tg as HTMLElement | null;
+      return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
+      if (editable(e.target) || (window.getSelection()?.toString() ?? "").trim()) return;
+      if (document.querySelector("[role=dialog],[role=menu]")) return;
+      e.preventDefault();
+      copySlide(slide);
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || editable(e.target)) return;
+      const c = decodeClip(e.clipboardData?.getData("text/plain"));
+      if (c?.kind !== "slide") return;
+      e.preventDefault();
+      insertAfter({ ...(structuredClone(c.data) as unknown as Slide), id: uid("s_") });
+      toast(t("editor.slidePasted"));
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("paste", onPaste);
+    };
+  });
+
   const title = tx(deck.title, editLang, deck.defaultLanguage);
   const TABS = [
     { v: "content", icon: FileText, label: music ? t("editor.tabLyrics") : t("editor.content") },
@@ -287,9 +324,10 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
       ))}
     </div>
   );
-  const pasteAfter = (i: number) => {
-    const s = readSlideClip();
-    if (!s) return;
+  const pasteAfter = async (i: number) => {
+    const c = await readSystemClip();
+    const s = c?.kind === "slide" ? (structuredClone(c.data) as unknown as Slide) : readSlideClip();
+    if (!s) return void toast(t("editor.nothingToPaste"));
     const next = [...deck.slides];
     const n = { ...s, id: uid("s_") };
     next.splice(i + 1, 0, n);
@@ -411,10 +449,9 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
             onDelete={(sid) => setSlides(deck.slides.filter((x) => x.id !== sid))}
             onHide={(sid, hidden) => setSlides(deck.slides.map((x) => (x.id === sid ? { ...x, hidden: hidden || undefined } : x)))}
             onCopy={(sid) => {
-              const s = deck.slides.find((x) => x.id === sid);
-              if (s) (writeSlideClip(s.canvas ? { ...s, canvas: { ...s.canvas, els: detachFonts(s.canvas.els, deck.identity?.fonts) } } : s), toast(t("editor.slideCopied")));
+              copySlide(deck.slides.find((x) => x.id === sid));
             }}
-            onPaste={(sid) => pasteAfter(deck.slides.findIndex((x) => x.id === sid))}
+            onPaste={(sid) => void pasteAfter(deck.slides.findIndex((x) => x.id === sid))}
             footer={
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -429,9 +466,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" side="top">
-                  {readSlideClip() && (
-                    <DropdownMenuItem onSelect={() => pasteAfter(deck.slides.length - 1)}>{t("editor.pasteSlide")}</DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem onSelect={() => void pasteAfter(deck.slides.length - 1)}>{t("editor.pasteSlide")}</DropdownMenuItem>
                   {layoutGroups(deck.template).map(([tpl, group], gi) => (
                     <div key={gi}>
                       <DropdownMenuLabel>{t(`template.${tpl}`)}</DropdownMenuLabel>

@@ -13,6 +13,7 @@ import { usePrefs } from "@/lib/prefs";
 import type { Locale, Slide } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SlideFrame } from "@/slides/SlideView";
+import { writeSystemClip } from "@/lib/xclip";
 
 const CLIP = "xlide.slideclip";
 /** Copied slide (kept between decks and tabs). */
@@ -25,9 +26,12 @@ export function readSlideClip(): Slide | null {
   }
 }
 export function writeSlideClip(s: Slide) {
-  const json = JSON.stringify(s);
-  localStorage.setItem(CLIP, json);
-  navigator.clipboard?.writeText(json).catch(() => {});
+  try {
+    localStorage.setItem(CLIP, JSON.stringify(s));
+  } catch {
+    /* storage cheio: segue pelo clipboard do sistema */
+  }
+  writeSystemClip({ kind: "slide", data: s as unknown as Record<string, unknown> });
 }
 
 interface Props {
@@ -168,11 +172,9 @@ function SortableThumb({
               <DropdownMenuItem onSelect={() => onCopy(slide.id)}>
                 <ClipboardCopy /> {t("editor.copySlide")}
               </DropdownMenuItem>
-              {readSlideClip() && (
-                <DropdownMenuItem onSelect={() => onPaste(slide.id)}>
-                  <ClipboardPaste /> {t("editor.pasteSlide")}
-                </DropdownMenuItem>
-              )}
+              <DropdownMenuItem onSelect={() => onPaste(slide.id)}>
+                <ClipboardPaste /> {t("editor.pasteSlide")}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onHide(slide.id, !slide.hidden)}>
                 {slide.hidden ? <Eye /> : <EyeOff />} {slide.hidden ? t("sl.show") : t("sl.hide")}
               </DropdownMenuItem>

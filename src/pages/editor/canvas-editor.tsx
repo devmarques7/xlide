@@ -13,6 +13,7 @@ import { FONT_ROLES, tx, type CanvasEl, type DeckIdentity, type FontRole, type L
 import { cn, uid } from "@/lib/utils";
 import { boxStyle, embedCover, embedOf, CANVAS_H as CANVAS_H0, CANVAS_W as CANVAS_W0, canvasFonts, ElBody, htmlToRich, imageFilter, richToHtml, textStyle, useCanvasFit, VideoModeCtx } from "@/slides/canvas";
 import { detachFonts, loadFont } from "@/slides/fonts";
+import { decodeClip, readSystemClip, writeSystemClip } from "@/lib/xclip";
 import { VideoTrim } from "./video-trim";
 import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
 
@@ -327,10 +328,21 @@ export function CanvasEditor({
   const copy = (ids: string[] = selIds, cut = false) => {
     const els = cur.els.filter((x) => ids.includes(x.id));
     if (!els.length) return;
-    writeClip(detachFonts(els.map((e) => structuredClone(e)), kf));
+    const data = detachFonts(els.map((e) => structuredClone(e)), kf);
+    writeClip(data);
+    // também no clipboard do sistema: cola em outra aba, outro navegador ou outro deck
+    writeSystemClip({ kind: "els", data });
     setHasClip(true);
     toast(t("cv.copied"));
     if (cut) remove(ids);
+  };
+  /** Botão "Colar": lê o clipboard do sistema (vale entre navegadores); senão, o deste navegador. */
+  const pasteFromButton = async () => {
+    const c = await readSystemClip();
+    if (c?.kind === "els") return writeClip(c.data as CanvasEl[]), paste(c.data as CanvasEl[]);
+    if (c?.kind === "slide") return paste(((c.data as { canvas?: { els?: CanvasEl[] } }).canvas?.els ?? []) as CanvasEl[]);
+    if (readClip().length) return paste();
+    toast(t("editor.nothingToPaste"));
   };
   const paste = (els = readClip()) => {
     if (!els.length) return;
@@ -623,7 +635,7 @@ export function CanvasEditor({
       if (mod && e.key.toLowerCase() === "d" && any) return e.preventDefault(), duplicate();
       if (mod && e.key.toLowerCase() === "c" && any) return e.preventDefault(), copy();
       if (mod && e.key.toLowerCase() === "x" && any) return e.preventDefault(), copy(selIds, true);
-      if (mod && e.key.toLowerCase() === "v" && readClip().length && !e.shiftKey) {
+      if (mod && e.key.toLowerCase() === "v" && !e.shiftKey) {
         // image files on the system clipboard are handled by the paste event below
         return void (pasteKey.current = Date.now());
       }
@@ -638,8 +650,8 @@ export function CanvasEditor({
         patchSel((s) => ({ x: s.x + dx, y: s.y + dy }), selEls.filter((s) => !s.lock).map((s) => s.id));
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   });
 
   /* dragging on the dotted area around the slide also draws a selection box */
@@ -662,6 +674,14 @@ export function CanvasEditor({
     const onPaste = (e: ClipboardEvent) => {
       const tg = e.target as HTMLElement;
       if (tg?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg?.tagName ?? "")) return;
+      // elementos copiados no XLIDE (esta ou outra aba/navegador) vêm como texto marcado
+      const clip = decodeClip(e.clipboardData?.getData("text/plain"));
+      if (clip?.kind === "els") {
+        e.preventDefault();
+        writeClip(clip.data as CanvasEl[]);
+        return paste(clip.data as CanvasEl[]);
+      }
+      if (clip?.kind === "slide") return; // slide inteiro: o Editor cola como novo slide
       const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/"));
       if (f) return e.preventDefault(), void putImage(f, sel);
       // a link from the browser (Instagram, YouTube, TikTok, Vimeo, an .mp4 or a page with a video) plays here
@@ -672,8 +692,8 @@ export function CanvasEditor({
         paste();
       }
     };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
   });
 
   /* images: upload into the selected frame, or as a new frame */
@@ -799,7 +819,7 @@ export function CanvasEditor({
               <Minus /> {t("cv.line")}
             </Button>
             <span className="mx-1 h-6 w-px bg-border" />
-            <Button variant="ghost" size="sm" onClick={() => paste()} disabled={!hasClip} title={t("cv.pasteHint")}>
+            <Button variant="ghost" size="sm" onClick={() => void pasteFromButton()} disabled={!hasClip && !navigator.clipboard?.readText} title={t("cv.pasteHint")}>
               <ClipboardPaste /> {t("cv.paste")}
             </Button>
             <Button variant="ghost" size="icon-sm" onClick={undo} aria-label={t("cv.undo")} title={t("cv.undo")}>
