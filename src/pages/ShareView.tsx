@@ -437,6 +437,15 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   // no celular/tablet, um toque no slide esconde também o navegador (tela cheia: só o slide).
   // O Safari do iPhone não deixa a página entrar em tela cheia: ali, uma vez, explica o "Adicionar à Tela de Início".
   const [iosTip, setIosTip] = useState(false);
+  const [swipeTip, setSwipeTip] = useState(false);
+  // barras recolhidas (deslizou para cima): a dica some
+  useEffect(() => {
+    if (!swipeTip) return;
+    const h = window.innerHeight;
+    const f = () => window.innerHeight > h + 4 && setSwipeTip(false);
+    window.addEventListener("resize", f);
+    return () => window.removeEventListener("resize", f);
+  }, [swipeTip]);
   const goFull = () => {
     if (!matchMedia("(pointer: coarse)").matches || document.fullscreenElement) return;
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
@@ -448,7 +457,17 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
       return;
     }
     const standalone = (navigator as Navigator & { standalone?: boolean }).standalone || matchMedia("(display-mode: standalone)").matches;
-    if (/iPhone|iPod/.test(navigator.userAgent) && !standalone && !localStorage.getItem("xlide.share.iosFull")) setIosTip(true);
+    if (!/iPhone|iPod/.test(navigator.userAgent) || standalone) return;
+    // iPhone deitado: a página tenta rolar sozinha (é o que recolhe as barras); se o Safari não recolher,
+    // mostra "deslize para cima" ali na hora, porque só o gesto da pessoa esconde o navegador
+    if (matchMedia("(orientation: landscape)").matches) {
+      if (window.scrollY >= 100) return; // já rolou: as barras já estão recolhidas (ou a pessoa as trouxe de volta de propósito)
+      const h0 = window.innerHeight;
+      window.scrollTo({ top: 120, behavior: "smooth" });
+      setTimeout(() => { if (window.innerHeight <= h0 + 4) { setSwipeTip(true); setTimeout(() => setSwipeTip(false), 2600); } }, 650);
+      return;
+    }
+    if (!localStorage.getItem("xlide.share.iosFull")) setIosTip(true);
   };
   // com mouse, mexer o mouse também traz os controles (como num player de vídeo)
   useEffect(() => {
@@ -731,6 +750,15 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
             </button>
           )}
         </nav>
+      )}
+      {swipeTip && (
+        <div data-share-chrome aria-live="polite" className="pointer-events-none absolute inset-x-0 bottom-6 z-50 flex justify-center">
+          <style>{`@keyframes xlide-up{0%{transform:translateY(10px);opacity:.3}60%{transform:translateY(-8px);opacity:1}100%{transform:translateY(-8px);opacity:0}}`}</style>
+          <div className="flex items-center gap-3 bg-background/90 px-4 py-2.5 text-sm text-foreground backdrop-blur">
+            <span aria-hidden className="text-lg leading-none" style={{ animation: "xlide-up 1.1s ease-out infinite" }}>↑</span>
+            {t("share.swipeUp")}
+          </div>
+        </div>
       )}
       {iosTip && (
         <div data-share-chrome className="absolute inset-x-3 bottom-3 z-50 mx-auto max-w-md border border-border bg-background p-4 text-foreground shadow-xl" style={{ marginBottom: "env(safe-area-inset-bottom)" }}>
