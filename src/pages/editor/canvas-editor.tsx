@@ -1,6 +1,7 @@
 import {
   AlignCenter, AlignCenterHorizontal, AlignJustify, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, Minus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronUp, Layers, ClipboardPaste, Copy, CopyPlus, Group, ImagePlus, Film, Link2, Lock, LockOpen, Redo2, Square, Trash2, Type, Undo2, Ungroup,
 } from "lucide-react";
+import { lineSelectKey, resetLineSelect } from "@/lib/line-select";
 import { Fragment, type PointerEvent as RPointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -1135,8 +1136,9 @@ export function CanvasEditor({
                                 getSelection()?.addRange(r);
                               }
                             }}
-                            onPointerDown={(ev) => ev.stopPropagation()}
+                            onPointerDown={(ev) => (ev.stopPropagation(), resetLineSelect(ev.currentTarget))}
                             onBlur={(ev) => {
+                              resetLineSelect(ev.currentTarget);
                               const v = htmlToRich(ev.currentTarget);
                               setEditing(null);
                               const isFresh = fresh.current === e.id;
@@ -1146,6 +1148,8 @@ export function CanvasEditor({
                               if (v !== tx(e.text, lang, fallback)) patchEl(e.id, { text: setText(e.text, lang, v) });
                             }}
                             onKeyDown={(ev) => {
+                              // ⌘A tudo · ⌘A + ←/→ a linha · depois ↑/↓ soma as linhas de cima/baixo
+                              if (lineSelectKey(ev, ev.currentTarget)) return;
                               if (ev.key === "Escape") (ev.currentTarget as HTMLElement).blur();
                             }}
                             style={{ ...textStyle(e), outline: "none", minHeight: "1em", cursor: "text" }}

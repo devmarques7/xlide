@@ -1,4 +1,5 @@
 import { ImagePlus, Link2, Type } from "lucide-react";
+import { lineSelectKey, resetLineSelect } from "@/lib/line-select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -163,7 +164,10 @@ function TextBox({ el, lang, fallback, onPatch, big }: { el: CanvasEl; lang: Loc
         onFocus={() => !big && pick([el.id])}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
+        onPointerDown={(e) => resetLineSelect(e.currentTarget)}
         onKeyDown={(e) => {
+          // ⌘A tudo · ⌘A + ←/→ a linha · depois ↑/↓ soma as linhas de cima/baixo
+          if (lineSelectKey(e, e.currentTarget)) return;
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), save());
           if (e.key === "Escape") (setDraft(value), (e.target as HTMLTextAreaElement).blur());
         }}
