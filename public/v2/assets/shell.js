@@ -171,7 +171,7 @@
       if (!G.g) return `<div class="sb-g sb-top">${G.items.map((x) => {
         if (x[0] !== "arquivos") return it(x);
         const inFiles = on === "arquivos" || String(on).startsWith("pasta:"), o = open.Arquivos ?? inFiles;
-        const subI = ([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}" href="${f}" data-k="${k}">${I[ic]}<span>${n}</span><em>${c || ""}</em></a>`;
+        const subI = ([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}" href="${f}" data-k="${k}" title="${String(n).replace(/"/g, "&quot;")}">${I[ic]}<span>${n}</span><em>${c || ""}</em></a>`;
         const pjs = projItems(), pjKids = pjs.length ? `<span class="sb-sub">Projetos</span>${pjs.map(subI).join("")}` : "";
         const kids = fileItems().map(([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}${/arquivado|lixeira|padrao/.test(k) ? " st" : ""}" href="${f}" data-k="${k}">${I[ic]}<span>${n}</span><em>${c || ""}</em></a>`).join("");
         return `<div class="sb-tree${o ? " open" : ""}" data-g="Arquivos"><div class="sb-row">${it(x)}<button class="sb-caret sb-flybtn" type="button" data-fly="Arquivos" aria-label="Atalhos de Arquivos" title="Atalhos">${GRID}</button><button class="sb-caret" type="button" data-tg="Arquivos" aria-expanded="${o}" aria-label="Mostrar pastas">${CARET}</button></div><div class="sb-kids">${pjKids}<span class="sb-sub">Pastas</span>${kids}</div></div>`;

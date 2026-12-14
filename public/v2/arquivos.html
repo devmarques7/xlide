@@ -175,7 +175,7 @@ function projectsRow() {
 }
 const KIND_OF = { board: "Board", deck: "Apresentação", song: "Música", program: "Programa", brand: "Brand kit", share: "Link para cliente" };
 function itemName(it) {
-  if (it.kind === "board") return XL.boards[it.id]?.title || it.label || it.id;
+  if (it.kind === "board") return (it.id in XL.boards && XL.boards[it.id].title) || it.label || it.id;
   if (it.kind === "deck") return XL.decks[it.id]?.title || it.label || it.id;
   if (it.kind === "song") return XL.songs[it.id]?.title || it.label || it.id;
   return it.label || it.id;
@@ -184,9 +184,9 @@ function itemCard(it) {
   const x = `<button class="pj-x" data-drop-item="${it.kind}|${esc(it.id)}" title="Tirar do projeto" aria-label="Tirar do projeto">${UI.I.x}</button>`;
   let inner = "";
   try {
-    if (it.kind === "board" && XL.boards[it.id]) inner = CARDS.card("board", it.id);
-    else if (it.kind === "deck" && XL.decks[it.id]) inner = XL.decks[it.id].real ? CARDS.deckCard(it.id) : CARDS.card("deck", it.id);
-    else if (it.kind === "song" && XL.songs[it.id]) inner = CARDS.card("song", it.id);
+    if (it.kind === "board" && it.id in XL.boards) inner = CARDS.card("board", it.id); // "in": o Proxy devolveria o 1º board
+    else if (it.kind === "deck" && it.id in XL.decks) inner = XL.decks[it.id].real ? CARDS.deckCard(it.id) : CARDS.card("deck", it.id);
+    else if (it.kind === "song" && it.id in XL.songs) inner = CARDS.card("song", it.id);
   } catch (e) { inner = ""; }
   if (!inner) {
     const href = it.kind === "program" ? `programa.html?id=${encodeURIComponent(it.id)}` : it.kind === "brand" ? `marcas.html?id=${encodeURIComponent(it.id)}` : it.kind === "share" ? `/shares/${encodeURIComponent(it.id)}` : it.kind === "board" ? `/b/${encodeURIComponent(it.id)}` : `/p/${encodeURIComponent(it.id)}`;
