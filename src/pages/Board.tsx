@@ -191,6 +191,8 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const [wordHits, setWordHits] = useState<{ word: string; ids: Set<string> } | null>(null);
   const autoplay = useAutoplay();
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
+  const sizesRef = useRef(sizes);
+  sizesRef.current = sizes;
   const rootEl = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState(() => window.innerWidth >= 1024);
   const [player, setPlayer] = useState<number | null>(null);
@@ -331,7 +333,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     commit((b) => {
       if (layout === "vertical") b.layout = "vertical";
       else delete b.layout;
-      layoutBoard(b, true);
+      layoutBoard(b, true, sizesRef.current);
       b.arranged = false;
     });
     setTimeout(() => fitRef.current(), 80);
@@ -704,9 +706,11 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     toast(t("board.deleted"), { action: { label: t("common.undo"), onClick: () => saveBoard(before) } });
   };
 
+  // Organizar: refaz o mapa com o tamanho real de cada cartão na tela (nada se sobrepõe, colunas alinhadas)
   const tidy = () => {
+    const real = sizesRef.current;
     commit((b) => {
-      layoutBoard(b, true);
+      layoutBoard(b, true, real);
       b.arranged = false;
     });
     setTimeout(fit, 60);
@@ -1326,8 +1330,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
                 </button>
               )}
               {owner && (
-                <button type="button" title={t("board.tool.tidy")} aria-label={t("board.tool.tidy")} onClick={tidy} className="grid size-10 place-items-center hover:bg-accent">
+                <button type="button" title={t("board.tool.tidy")} aria-label={t("board.tool.tidy")} onClick={tidy} className="flex h-10 items-center gap-2 px-3 text-sm hover:bg-accent">
                   <Sparkles className="size-4" />
+                  <span>{t("board.tool.tidyShort")}</span>
                 </button>
               )}
               {(owner || videos.length > 0) && <span className="mx-1 h-6 border-l border-border" />}

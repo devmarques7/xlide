@@ -144,7 +144,7 @@ export function parseVideo(url: string | undefined): VideoInfo | null;
 export function parseInstagramProfile(url: string | undefined): string | null;
 export function cleanNode(raw: unknown, fallbackId?: string): BoardNode;
 export function normalizeBoard(raw: unknown): Board;
-export function layoutBoard(board: Board, all?: boolean): Board;
+export function layoutBoard(board: Board, all?: boolean, sizes?: Record<string, { w: number; h: number } | undefined> | null): Board;
 export function addNodes(board: Board, list: unknown[]): BoardNode[];
 export function connect(board: Board, edges: { from: string; to: string; label?: string }[]): BoardEdge[];
 export function updateNode(board: Board, id: string, patch: Partial<BoardNode>): BoardNode | null;

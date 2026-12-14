@@ -12,7 +12,13 @@ export function estimateH(n) {
   return Math.max(n.h ?? 0, baseH(n));
 }
 function baseH(n) {
-  const longText = Math.ceil(((n.text?.length ?? 0) * 7.5) / ((n.w ?? NODE_W[n.kind] ?? 280) - 40)) * 20;
+  const inner = (n.w ?? NODE_W[n.kind] ?? 280) - 40;
+  const longText = Math.ceil(((n.text?.length ?? 0) * 7.5) / inner) * 20;
+  // títulos que quebram em mais de uma linha e listas compridas também empurram a altura
+  const titleExtra = Math.max(0, Math.ceil(((n.title?.length ?? 0) * 9) / inner) - 1) * 22;
+  return titleExtra + kindH(n, longText);
+}
+function kindH(n, longText) {
   switch (n.kind) {
     case "idea": return 230;
     case "note": return Math.max(150, 90 + longText) + (n.url ? 40 : 0);
@@ -20,7 +26,7 @@ function baseH(n) {
     case "media": return 280;
     case "video": return 400;
     case "asset": return 190;
-    case "list": return 70 + 40 * Math.min(8, n.items?.length ?? 1);
+    case "list": return 70 + 34 * (n.items?.length ?? 1) + Math.ceil((n.items ?? []).reduce((a, it) => a + (it.text?.length ?? 0), 0) / 40) * 6;
     case "metric": return 130;
     default: return 160;
   }
@@ -363,7 +369,7 @@ export function normalizeBoard(raw) {
 
 /** Places nodes without a position (or every node with `all`). Roots are nodes nobody points to.
  *  board.layout: "horizontal" (default, left → right) or "vertical" (top → bottom). */
-export function layoutBoard(board, all = false) {
+export function layoutBoard(board, all = false, sizes = null) {
   const nodes = board.nodes;
   if (!nodes.length) return board;
   const vertical = board.layout === "vertical";
@@ -384,9 +390,11 @@ export function layoutBoard(board, all = false) {
   if (!all && nodes.some((n) => !needs(n))) return placeNew(board, byId);
 
   // "Depth" runs along the flow (x when horizontal, y when vertical); "breadth" spreads siblings.
-  const W = (n) => n.w ?? NODE_W[n.kind] ?? 280;
-  const depthSize = (n) => (vertical ? estimateH(n) : W(n));
-  const breadthSize = (n) => (vertical ? W(n) : estimateH(n));
+  // sizes: alturas/larguras medidas na tela (o botão Organizar do app) — mais certas do que a estimativa
+  const W = (n) => n.w ?? sizes?.[n.id]?.w ?? NODE_W[n.kind] ?? 280;
+  const H = (n) => Math.max(estimateH(n) * (sizes?.[n.id] ? 0 : 1), n.h ?? 0, sizes?.[n.id]?.h ?? 0);
+  const depthSize = (n) => (vertical ? H(n) : W(n));
+  const breadthSize = (n) => (vertical ? W(n) : H(n));
   const DEPTH_GAP = vertical ? 110 : COL_GAP;
   const BREADTH_GAP = vertical ? 40 : ROW_GAP;
 
@@ -447,6 +455,27 @@ export function layoutBoard(board, all = false) {
     span(r.id);
     place(r.id, at, placed);
     at += (sub.get(r.id) ?? 0) + BREADTH_GAP * 3;
+  }
+  // garantia: em cada coluna (ou linha, no vertical) nenhum cartão encosta no anterior;
+  // se encostar, ele desce junto com todos os filhos, e o alinhamento da coluna fica igual
+  if (all) {
+    const across = (n) => (vertical ? n.x : n.y);
+    const moveTree = (id, d, seen = new Set()) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      const n = byId.get(id);
+      if (vertical) n.x += d;
+      else n.y += d;
+      for (const k of kids.get(id)) if (depth.get(k) > depth.get(id)) moveTree(k, d, seen);
+    };
+    for (let d = 0; d < band.length; d++) {
+      const col = nodes.filter((n) => (depth.get(n.id) ?? 0) === d).sort((a, b) => across(a) - across(b));
+      for (let i = 1; i < col.length; i++) {
+        const prev = col[i - 1], cur = col[i];
+        const need = across(prev) + breadthSize(prev) + BREADTH_GAP - across(cur);
+        if (need > 0) moveTree(cur.id, need);
+      }
+    }
   }
   return board;
 }
