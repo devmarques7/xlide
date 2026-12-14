@@ -90,6 +90,8 @@
   .pji .pj-x { position: absolute; top: 6px; right: 6px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); opacity: 0; }
   .pji:hover .pj-x, .pji:focus-within .pj-x { opacity: 1; }
   .pj-x svg { width: 14px; height: 14px; }
+  .pj-shot { position: relative; overflow: hidden; background: #f2f1ec; }
+  .pj-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; }
   .pj-link { display: grid; gap: 6px; padding: var(--s4); border: 1px solid var(--line); background: var(--surface); min-height: 120px; align-content: space-between; }
   .pj-link b { font-size: var(--t-lg); font-weight: 600; }
   .pj-link span { font: 400 var(--t-xs) var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--fg-2); }
@@ -188,6 +190,11 @@ function itemCard(it) {
     else if (it.kind === "deck" && it.id in XL.decks) inner = XL.decks[it.id].real ? CARDS.deckCard(it.id) : CARDS.card("deck", it.id);
     else if (it.kind === "song" && it.id in XL.songs) inner = CARDS.card("song", it.id);
   } catch (e) { inner = ""; }
+  // board que ainda não chegou ao cache: cartão completo com a prévia do servidor (imagem do mapa de verdade)
+  if (!inner && it.kind === "board") {
+    const id = encodeURIComponent(it.id);
+    inner = `<a class="rc" href="/b/${id}"><span class="rc-top"><span>Board</span><span>Mapa mental</span></span><h3>${esc(itemName(it))}</h3><div class="pv pj-shot"><img src="/api/boards/${id}?preview=map&width=700" alt="" loading="lazy" onerror="this.remove()"></div>${it.note ? `<span class="rc-foot"><span>${esc(it.note)}</span></span>` : ""}</a>`;
+  }
   if (!inner) {
     const href = it.kind === "program" ? `programa.html?id=${encodeURIComponent(it.id)}` : it.kind === "brand" ? `marcas.html?id=${encodeURIComponent(it.id)}` : it.kind === "share" ? `/shares/${encodeURIComponent(it.id)}` : it.kind === "board" ? `/b/${encodeURIComponent(it.id)}` : `/p/${encodeURIComponent(it.id)}`;
     const sh = it.kind === "share" && sharesInfo ? sharesInfo[it.id] : null;
