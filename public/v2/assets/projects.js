@@ -34,5 +34,20 @@
       return out;
     },
   };
+  /* Tudo é pasta: as pastas de culto (Avisos, Pregação…) viram pastas iguais às outras (id pf_<chave>, slideFolder = chave).
+     Os arquivos de slides continuam com f.folder; a pasta pf_<chave> mostra os dela por esse campo. */
+  PROJECTS.ensureFolders = () => {
+    if (!window.FILES) return;
+    const L = read(); let changed = false;
+    FILES.FOLDERS.forEach(([k, n, d]) => {
+      if (L.some((p) => p.slideFolder === k)) return;
+      L.push({ id: "pf_" + k, name: n, desc: d, slideFolder: k, items: [], status: "ativo", updated: new Date().toISOString() }); changed = true;
+    });
+    if (changed) write(L);
+  };
+  /* arquivos de slides que estão numa pasta (pelas duas formas: f.folder da pasta de culto, ou item "file") */
+  PROJECTS.files = (p, list) => (list || (window.FILES ? FILES.all() : [])).filter((f) => (p.slideFolder && f.folder === p.slideFolder) || p.items.some((x) => x.kind === "file" && x.id === f.id));
+  PROJECTS.count = (p) => p.items.filter((x) => x.kind !== "file").length + PROJECTS.files(p).filter((f) => f.status === "ativo").length;
+  PROJECTS.slideOf = (k) => read().find((p) => p.slideFolder === k) || null;
   window.PROJECTS = PROJECTS;
 })();

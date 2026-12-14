@@ -107,7 +107,7 @@
     const small = (u) => (u && (!/^data:/.test(u) || u.length < 30000) ? u : null);
     const first = s[0] || {};
     // o mesmo cartão do painel de slides: capa, título, descrição, tags e idiomas
-    return { title: tx(doc.title, L) || d.title || "Sem título", kind: "deck", slides: s.length, layout: first.layout || "cover", updated: rel(d.updated_at), at: d.updated_at, cover: small(img), tone: first.tone || (img ? "dark" : null),
+    return { title: tx(doc.title, L) || d.title || "Sem título", kind: "deck", slides: s.length, layout: first.layout || "cover", updated: rel(d.updated_at), at: d.updated_at, by: d.owner_id || UID, cover: small(img), tone: first.tone || (img ? "dark" : null),
       desc: tx(doc.description, L), tags: (doc.tags || []).filter((t) => t !== "template").slice(0, 3), langs, template: !!doc.template || (doc.tags || []).includes("template"), pages: pdf ? s.map((x) => x.image) : undefined, real: true };
   }
   /* boards: além da contagem, guarda uma prévia de verdade (fotos, cores, um recorte do moodboard e o mapa) */

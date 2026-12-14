@@ -98,6 +98,47 @@
   .pj-loose { display: grid; gap: 0; border-top: 1px solid var(--line); }
   .pj-loose div { display: flex; gap: var(--s3); align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
   .pj-loose a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ───── Finder: tudo é arquivo, pastas só agrupam ───── */
+  .fx-locs { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--s2) 0 var(--s4); }
+  .fx-locs a { padding: 7px 12px; border: 1px solid var(--line); font-size: var(--t-sm); color: var(--fg-2); }
+  .fx-locs a.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .fx-locs a em { font: normal 400 var(--t-xs) var(--mono); opacity: .7; margin-left: 6px; }
+  .fx-crumb { display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; }
+  .fx-crumb a { color: var(--fg-2); }
+  .fx-crumb h2 { font-size: clamp(28px, 4vw, 48px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; outline: none; }
+  .fx-grid { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); min-height: 200px; align-content: start; padding-bottom: 80px; }
+  .fx-grid.list { grid-template-columns: 1fr; gap: 0; }
+  .fx { position: relative; display: grid; grid-template-rows: auto auto auto; gap: 6px; padding: 8px; border: 1px solid transparent; cursor: default; user-select: none; outline: none; }
+  .fx:hover { background: var(--surface); }
+  .fx.on { background: var(--surface); border-color: var(--fg); }
+  .fx.drop { border-color: var(--accent, #e0512b); border-style: dashed; }
+  .fx-pv { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: var(--sunken); display: grid; place-items: center; pointer-events: none; }
+  .fx-pv > .pv, .fx-pv > .slide { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+  .fx-pv img.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left top; background: #f2f1ec; }
+  .fx-pv .fd-ic { width: 62%; height: auto; }
+  .fx-pv .ico { width: 40px; height: 40px; color: var(--fg-2); }
+  .fx.folder .fx-pv { background: transparent; }
+  .fx-n { font-size: var(--t-sm); font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .fx-n input { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--accent, #e0512b); padding: 2px 4px; outline: none; }
+  .fx-s { font: 400 var(--t-xs) var(--mono); color: var(--fg-2); text-transform: uppercase; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fx .fx-star { position: absolute; top: 12px; left: 12px; z-index: 2; color: #f5b301; }
+  .fx .fx-star svg { width: 14px; height: 14px; }
+  .fx-grid.list .fx { grid-template-columns: 56px minmax(0, 1fr) 220px; grid-template-rows: auto; align-items: center; gap: var(--s3); border-bottom: 1px solid var(--line); padding: 6px 8px; }
+  .fx-grid.list .fx-pv { aspect-ratio: 4 / 3; }
+  .fx-grid.list .fx-n { -webkit-line-clamp: 1; }
+  .fx-grid.list .fx-s { text-align: right; }
+  .fx-empty { grid-column: 1 / -1; padding: var(--s6) var(--s4); text-align: center; color: var(--fg-2); border: 1px dashed var(--line); }
+  .fx-empty b { display: block; color: var(--fg); margin-bottom: 4px; }
+  .fx-keys { font: 400 var(--t-xs) var(--mono); color: var(--fg-2); margin-top: var(--s2); }
+  .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  .menu-pop button[disabled] { opacity: .4; pointer-events: none; }
+  .menu-pop .sub { position: relative; }
+  .menu-pop .sub > .menu-pop { display: none; position: absolute; left: 100%; top: -5px; }
+  .menu-pop .sub:hover > .menu-pop, .menu-pop .sub:focus-within > .menu-pop { display: block; }
+  .menu-pop kbd { margin-left: auto; font: 400 var(--t-xs) var(--mono); color: var(--fg-2); }
+  .pv-info { display: grid; gap: var(--s3); }
+  .pv-info .fx-pv { aspect-ratio: 4 / 3; }
 </style>
 </head>
 <body data-tab="arquivos">
@@ -111,279 +152,316 @@
       <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="q" placeholder="Buscar nos meus arquivos" aria-label="Buscar nos meus arquivos"></div>
       <div class="view-t" role="group" aria-label="Ver como"><button data-v="grid" class="on" aria-label="Grade"></button><button data-v="list" aria-label="Lista"></button></div>
       <button class="btn" id="pdf">Importar PDF</button>
+      <button class="btn" id="newdir"></button>
       <button class="btn primary" id="new"></button>
     </div>
   </header>
-
-  <section class="pj-wrap" aria-label="Projetos">
-    <div class="f-bar"><h2>Projetos</h2><span class="lbl" id="pjn"></span><span class="grow"></span><button class="btn" id="newpj"></button></div>
-    <nav class="fds" id="pjs"></nav>
-  </section>
-  <div id="pjview" class="pjv" hidden></div>
-
-  <nav aria-label="Pastas" id="fds"></nav>
-
+  <nav class="fx-locs" id="locs" aria-label="Lugares"></nav>
   <div class="f-area">
     <section>
-      <div class="f-bar"><h2 id="t"></h2><span class="lbl" id="n"></span><span class="grow"></span><select id="sort" aria-label="Ordenar"><option value="recent">Recentes</option><option value="name">Nome</option><option value="star">Favoritos primeiro</option></select><span id="bulk"></span></div>
-      <p class="f-note" id="note"></p>
-      <div class="fls" id="list"></div>
+      <div class="f-bar"><div class="fx-crumb" id="crumb"></div><span class="lbl" id="n"></span><span class="grow"></span><select id="sort" aria-label="Ordenar"><option value="recent">Recentes</option><option value="name">Nome</option><option value="kind">Tipo</option></select></div>
+      <div class="fx-grid" id="grid" tabindex="0" aria-label="Arquivos"></div>
+      <p class="fx-keys">Clique para selecionar · Enter renomeia · duplo clique ou ⌘O abre · botão direito: opções · ⌘⌫ lixeira · setas navegam · arraste até uma pasta para mover</p>
     </section>
-    <aside class="pvw" id="pvw" aria-label="Prévia do arquivo"></aside>
+    <aside class="pvw" id="pvw" aria-label="Prévia"></aside>
   </div>
 </main>
 <div class="toast" id="toast" role="status"></div>
 <script>
 const { esc } = FILEUI;
+PROJECTS.ensureFolders();
 const q0 = new URLSearchParams(location.search);
-let pasta = q0.get("pasta") || "tudo", q = "", sort = "recent", view = "grid", selId = null, confirmId = null;
-const ORDER = ["hoje", "ontem", "terça", "22/11", "20/11", "18/11", "15/11", "12/11", "10/11", "08/11", "02/11", "out", "set"];
-const age = (f) => { const i = ORDER.indexOf(f.updated); return i < 0 ? 99 : i; };
-const isMobile = () => !matchMedia("(min-width: 1200px)").matches;
+// lugares: raiz (pastas + soltos), recentes, compartilhados, padrão, arquivados, lixeira; pasta = "pj:<id>"
+let loc = q0.get("pasta") || "raiz", q = "", sort = "recent", view = "grid", sel = null, renaming = null;
+if (FILES.FOLDERS.some(([k]) => k === loc)) { const p = PROJECTS.slideOf(loc); loc = p ? "pj:" + p.id : "raiz"; }
+if (loc === "tudo" || loc === "pj:-") loc = "raiz";
+const me = () => UI.me();
+const KIND = { file: "Slides", board: "Board", deck: "Apresentação", song: "Música", program: "Programa", brand: "Brand kit", share: "Link para cliente" };
+const ORDER = ["agora", "hoje", "ontem"];
+const ago = (e) => { if (e.at) return -Date.parse(e.at) || 0; const i = ORDER.indexOf(e.updated); return i < 0 ? 1e15 : i; };
 
-UI.qs("#new").innerHTML = UI.I.plus + "Novo";
-UI.qs("#new").onclick = UI.createSheet;
-// PDF do pastor: vai para a pasta aberta (ou Pregação) e abre no editor de deck
-UI.qs("#pdf").onclick = () => PDFIMPORT.pick((r) => {
-  const pasta = new URLSearchParams(location.search).get("pasta");
-  const f = PDFIMPORT.toFile(r, FILES.FOLDERS.some(([k]) => k === pasta) ? pasta : "pregacao");
-  setTimeout(() => (location.href = "deck.html?f=" + f.id), 700);
-});
-UI.qsa(".view-t button")[0].innerHTML = UI.I.board; UI.qsa(".view-t button")[1].innerHTML = UI.I.list;
-
-function title() {
-  if (pasta === "tudo") return ["Tudo", "Todos os arquivos ativos, de todas as pastas."];
-  const F = FILES.FOLDERS.find((x) => x[0] === pasta); if (F) return [F[1], F[2] + "."];
-  const S = FILES.STATUS.find((x) => x[0] === pasta); return [S[1], S[2] + "."];
+/* ───── entradas: pasta ou arquivo (de qualquer tipo) ───── */
+const folderE = (p) => ({ key: "pj:" + p.id, type: "folder", id: p.id, p, name: p.name, sub: `${PROJECTS.count(p)} ${PROJECTS.count(p) === 1 ? "item" : "itens"}`, mine: true });
+const fileE = (f) => ({ key: "file:" + f.id, type: "item", kind: "file", id: f.id, f, name: f.name, label: FILEUI.KIND[f.folder] || "Slides", updated: f.updated, star: f.star, mine: f.owner === me(), status: f.status });
+function itemE(kind, id, note) {
+  if (kind === "file") { const f = FILES.get(id); return f ? fileE(f) : null; }
+  const src = kind === "board" ? XL.boards : kind === "deck" ? XL.decks : kind === "song" ? XL.songs : null;
+  const has = src && id in src, d = has ? src[id] : null;
+  const name = d?.title || note || id;
+  return { key: kind + ":" + id, type: "item", kind, id, name, label: KIND[kind], updated: d?.updated || "", at: d?.at, mine: !d || !d.by || d.by === me(), status: d?.archived ? "arquivado" : "ativo" };
 }
-function visible() {
-  let L = FILES.mine().filter((f) => pasta === "tudo" ? f.status === "ativo" : FILES.STATUS.some((s) => s[0] === pasta) ? f.status === pasta : f.status === "ativo" && f.folder === pasta);
-  if (q) L = L.filter((f) => (f.name + " " + (f.title || "") + " " + (f.text || "")).toLowerCase().includes(q));
-  return L.sort((a, b) => sort === "name" ? a.name.localeCompare(b.name) : sort === "star" ? (b.star - a.star) || age(a) - age(b) : age(a) - age(b));
+const inAnyFolder = (() => { let s = null; return () => s || (s = new Set(PROJECTS.list(true).flatMap((p) => p.items.map((x) => x.kind + ":" + x.id)))); })();
+function myLoose() {
+  const used = new Set(PROJECTS.list(true).flatMap((p) => p.items.map((x) => x.kind + ":" + x.id)));
+  const out = [];
+  Object.keys(XL.boards).forEach((id) => XL.boards[id].real && !used.has("board:" + id) && out.push(itemE("board", id)));
+  Object.keys(XL.decks).forEach((id) => XL.decks[id].real && !used.has("deck:" + id) && out.push(itemE("deck", id)));
+  return out.filter((e) => e.mine);
 }
-
-/* ── projetos ── */
-const PJ = () => (pasta.startsWith("pj:") ? PROJECTS.get(pasta.slice(3)) : null);
-let showArch = false, sharesInfo = null;
-function projectsRow() {
-  const L = PROJECTS.list(true).filter((p) => showArch || p.status !== "arquivado");
-  const loose = PROJECTS.loose().length;
-  const arch = PROJECTS.list(true).length - PROJECTS.list().length;
-  UI.qs("#pjn").textContent = `${PROJECTS.list().length} ${PROJECTS.list().length === 1 ? "projeto" : "projetos"}`;
-  UI.qs("#pjs").innerHTML = L.map((p) => `<a class="fd pj${pasta === "pj:" + p.id ? " on" : ""}${p.status === "arquivado" ? " arch" : ""}" href="arquivos.html?pasta=pj:${p.id}" title="${esc(p.desc || p.name)}">${FILEUI.folderSVG(p.items.length)}<b>${esc(p.name)}</b><small>${esc(p.client || (p.items.length + " itens"))}</small></a>`).join("")
-    + `<a class="fd${pasta === "pj:-" ? " on" : ""}" href="arquivos.html?pasta=pj:-" title="Boards e decks que ainda não estão em nenhum projeto">${FILEUI.folderSVG(loose, "all")}<b>Sem projeto</b><small>${loose} ${loose === 1 ? "item" : "itens"}</small></a>`
-    + (arch ? `<button class="fd add" id="pjarch">${FILEUI.folderSVG(arch, "arquivado")}<b>${showArch ? "Esconder" : "Arquivados"}</b><small>${arch} ${arch === 1 ? "projeto" : "projetos"}</small></button>` : "");
-  UI.qs("#pjarch") && (UI.qs("#pjarch").onclick = () => { showArch = !showArch; render(); });
+function allMine() {
+  const out = FILES.all().filter((f) => f.owner === me() && f.status === "ativo").map(fileE);
+  Object.keys(XL.boards).forEach((id) => XL.boards[id].real && out.push(itemE("board", id)));
+  Object.keys(XL.decks).forEach((id) => XL.decks[id].real && out.push(itemE("deck", id)));
+  return out.filter((e) => e.mine);
 }
-const KIND_OF = { board: "Board", deck: "Apresentação", song: "Música", program: "Programa", brand: "Brand kit", share: "Link para cliente" };
-function itemName(it) {
-  if (it.kind === "board") return (it.id in XL.boards && XL.boards[it.id].title) || it.label || it.id;
-  if (it.kind === "deck") return XL.decks[it.id]?.title || it.label || it.id;
-  if (it.kind === "song") return XL.songs[it.id]?.title || it.label || it.id;
-  return it.label || it.id;
+function shared() {
+  const out = FILES.all().filter((f) => f.owner !== me() && f.shared.includes(me()) && f.status !== "lixeira").map(fileE);
+  Object.keys(XL.boards).forEach((id) => XL.boards[id].real && out.push(itemE("board", id)));
+  Object.keys(XL.decks).forEach((id) => XL.decks[id].real && out.push(itemE("deck", id)));
+  return out.filter((e) => !e.mine);
 }
-function itemCard(it) {
-  const x = `<button class="pj-x" data-drop-item="${it.kind}|${esc(it.id)}" title="Tirar do projeto" aria-label="Tirar do projeto">${UI.I.x}</button>`;
-  let inner = "";
-  try {
-    if (it.kind === "board" && it.id in XL.boards) inner = CARDS.card("board", it.id); // "in": o Proxy devolveria o 1º board
-    else if (it.kind === "deck" && it.id in XL.decks) inner = XL.decks[it.id].real ? CARDS.deckCard(it.id) : CARDS.card("deck", it.id);
-    else if (it.kind === "song" && it.id in XL.songs) inner = CARDS.card("song", it.id);
-  } catch (e) { inner = ""; }
-  // board que ainda não chegou ao cache: cartão completo com a prévia do servidor (imagem do mapa de verdade)
-  if (!inner && it.kind === "board") {
-    const id = encodeURIComponent(it.id);
-    inner = `<a class="rc" href="/b/${id}"><span class="rc-top"><span>Board</span><span>Mapa mental</span></span><h3>${esc(itemName(it))}</h3><div class="pv pj-shot"><img src="/api/boards/${id}?preview=map&width=700" alt="" loading="lazy" onerror="this.remove()"></div>${it.note ? `<span class="rc-foot"><span>${esc(it.note)}</span></span>` : ""}</a>`;
-  }
-  if (!inner) {
-    const href = it.kind === "program" ? `programa.html?id=${encodeURIComponent(it.id)}` : it.kind === "brand" ? `marcas.html?id=${encodeURIComponent(it.id)}` : it.kind === "share" ? `/shares/${encodeURIComponent(it.id)}` : it.kind === "board" ? `/b/${encodeURIComponent(it.id)}` : `/p/${encodeURIComponent(it.id)}`;
-    const sh = it.kind === "share" && sharesInfo ? sharesInfo[it.id] : null;
-    const sub = sh ? `${{ active: "Ativo", expired: "Vencido", revoked: "Desligado" }[sh.state] || ""} · ${sh.people || 0} pessoas${sh.code ? " · código " + sh.code : ""}` : KIND_OF[it.kind];
-    inner = `<a class="pj-link" href="${href}"><span>${esc(sub)}</span><b>${esc(sh ? sh.title : itemName(it))}</b>${it.note ? `<span>${esc(it.note)}</span>` : ""}</a>`;
-  }
-  return `<div class="pji">${x}${inner}</div>`;
-}
-function addOptions(p) {
-  const has = new Set(p.items.map((x) => x.kind + ":" + x.id));
-  const opt = (kind, id, name) => has.has(kind + ":" + id) ? "" : `<option value="${kind}|${esc(id)}">${esc(name)}</option>`;
-  const boards = Object.keys(XL.boards).filter((id) => XL.boards[id].real).map((id) => opt("board", id, XL.boards[id].title)).join("");
-  const decks = Object.keys(XL.decks).filter((id) => XL.decks[id].real).map((id) => opt("deck", id, XL.decks[id].title)).join("");
-  const songs = Object.keys(XL.songs).map((id) => opt("song", id, XL.songs[id].title)).join("");
-  return `<option value="">+ Adicionar ao projeto…</option><optgroup label="Boards">${boards}</optgroup><optgroup label="Apresentações">${decks}</optgroup><optgroup label="Músicas">${songs}</optgroup>`;
-}
-function projectView() {
-  const v = UI.qs("#pjview");
-  if (pasta === "pj:-") {
-    const L = PROJECTS.loose();
-    const opts = PROJECTS.list().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-    v.innerHTML = `<div class="pjv-h"><div><p class="lbl">Projetos</p><h2>Sem projeto</h2><p>Boards e apresentações que ainda não estão em nenhum projeto. Escolha o projeto de cada um para tudo ficar junto.</p></div></div>
-      <div class="pj-loose">${L.map((it) => `<div><span class="lbl" style="width:110px">${KIND_OF[it.kind]}</span><a href="${it.kind === "board" ? "/b/" : "/p/"}${encodeURIComponent(it.id)}">${esc(itemName(it))}</a><select data-move-to="${it.kind}|${esc(it.id)}"><option value="">Mover para…</option>${opts}</select></div>`).join("") || `<div class="empty"><b>Tudo organizado</b>Todo board e toda apresentação estão em algum projeto.</div>`}</div>`;
-    return;
-  }
+const PJ = () => (loc.startsWith("pj:") ? PROJECTS.get(loc.slice(3)) : null);
+function entries() {
+  let L;
   const p = PJ();
-  if (!p) { v.innerHTML = `<div class="empty"><b>Projeto não encontrado</b><a href="arquivos.html">Voltar para Meus arquivos</a></div>`; return; }
-  const groups = PROJECTS.KINDS.map(([k, n, d]) => {
-    const its = p.items.filter((x) => x.kind === k).filter((x) => !q || itemName(x).toLowerCase().includes(q));
-    return its.length ? `<section class="pjg"><h3>${n} <small>${its.length} · ${d}</small></h3><div class="rc-grid">${its.map(itemCard).join("")}</div></section>` : "";
-  }).join("");
-  v.innerHTML = `<div class="pjv-h"><div><p class="lbl">${esc(p.client || "Projeto")}${p.status === "arquivado" ? " · arquivado" : ""} · ${p.items.length} itens</p><h2>${esc(p.name)}</h2>${p.desc ? `<p>${esc(p.desc)}</p>` : ""}</div>
-    <div class="pjv-acts"><select id="pjadd" aria-label="Adicionar ao projeto">${addOptions(p)}</select><button class="btn" id="pjedit">Renomear</button><button class="btn" id="pjarchive">${p.status === "arquivado" ? "Desarquivar" : "Arquivar"}</button>${p.items.length ? "" : `<button class="btn danger" id="pjdel">Excluir projeto</button>`}</div></div>
-    ${groups || `<div class="empty"><b>Projeto vazio</b>Use “Adicionar ao projeto” para juntar boards, apresentações e músicas aqui.</div>`}`;
-  UI.qs("#pjadd").onchange = (e) => { const [k, id] = e.target.value.split("|"); if (!id) return; PROJECTS.add(p.id, k, id); done(`Adicionado a ${p.name}`, () => PROJECTS.drop(p.id, k, id)); };
-  UI.qs("#pjedit").onclick = () => { const n = prompt("Nome do projeto", p.name); if (n === null) return; const c = prompt("Cliente / ministério (opcional)", p.client || ""); const d = prompt("Descrição curta (opcional)", p.desc || ""); PROJECTS.save({ ...p, name: n.trim() || p.name, client: (c ?? p.client ?? "").trim(), desc: (d ?? p.desc ?? "").trim() }); done("Projeto atualizado"); };
-  UI.qs("#pjarchive").onclick = () => { const st = p.status; PROJECTS.save({ ...p, status: st === "arquivado" ? "ativo" : "arquivado" }); done(st === "arquivado" ? "Projeto de volta" : "Projeto arquivado", () => PROJECTS.save({ ...p, status: st })); };
-  UI.qs("#pjdel") && (UI.qs("#pjdel").onclick = () => { PROJECTS.remove(p.id); pasta = "tudo"; history.replaceState(null, "", "arquivos.html"); done("Projeto excluído"); });
-  if (sharesInfo === null && p.items.some((x) => x.kind === "share")) loadShares();
+  if (p) L = [...p.items.filter((x) => x.kind !== "file").map((x) => itemE(x.kind, x.id, x.label)), ...PROJECTS.files(p).filter((f) => f.status === "ativo").map(fileE)];
+  else if (loc === "recentes") L = allMine();
+  else if (loc === "compartilhados") L = shared();
+  else if (["padrao", "arquivado", "lixeira"].includes(loc)) L = [...(loc === "arquivado" ? PROJECTS.list(true).filter((x) => x.status === "arquivado").map(folderE) : []), ...FILES.all().filter((f) => f.owner === me() && f.status === loc).map(fileE)];
+  else L = [...PROJECTS.list().map(folderE), ...myLoose(), ...FILES.all().filter((f) => f.owner === me() && f.status === "ativo" && !PROJECTS.slideOf(f.folder) && !inAnyFolder().has("file:" + f.id)).map(fileE)];
+  L = L.filter(Boolean);
+  if (q) L = L.filter((e) => (e.name + " " + (e.label || "")).toLowerCase().includes(q));
+  const cmp = sort === "name" ? (a, b) => a.name.localeCompare(b.name) : sort === "kind" ? (a, b) => (a.label || "").localeCompare(b.label || "") || a.name.localeCompare(b.name) : (a, b) => ago(a) - ago(b);
+  // como no Finder: pastas primeiro
+  return [...L.filter((e) => e.type === "folder").sort((a, b) => a.name.localeCompare(b.name)), ...L.filter((e) => e.type !== "folder").sort(cmp)];
 }
-async function loadShares() {
-  sharesInfo = {};
-  try {
-    const tok = window.XCLOUD && XCLOUD.token ? await XCLOUD.token() : null;
-    const r = await fetch("/api/x/shares", { headers: tok ? { Authorization: "Bearer " + tok } : {} });
-    if (r.ok) (await r.json()).forEach((s) => (sharesInfo[s.id] = s));
-  } catch (e) { /* sem rede: mostra o nome guardado */ }
-  if (pasta.startsWith("pj:")) projectView();
-}
-UI.qs("#newpj").innerHTML = UI.I.plus + "Novo projeto";
-UI.qs("#newpj").onclick = () => { const n = prompt("Nome do projeto (ex. cliente, ministério, série)"); if (!n || !n.trim()) return; const c = prompt("Cliente / ministério (opcional)", "") || ""; const p = PROJECTS.create(n.trim(), { client: c.trim() }); pasta = "pj:" + p.id; history.replaceState(null, "", "arquivos.html?pasta=pj:" + p.id); done(`Projeto ${p.name} criado`); };
-UI.qs("#pjview").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-drop-item]"); if (!b) return;
-  e.preventDefault(); e.stopPropagation();
-  const p = PJ(); const [k, id] = b.dataset.dropItem.split("|"); if (!p) return;
-  PROJECTS.drop(p.id, k, id); done(`Tirado de ${p.name}`, () => PROJECTS.add(p.id, k, id));
-});
-UI.qs("#pjview").addEventListener("change", (e) => {
-  const s = e.target.closest("[data-move-to]"); if (!s || !s.value) return;
-  const [k, id] = s.dataset.moveTo.split("|"); const p = PROJECTS.add(s.value, k, id); done(`Movido para ${p.name}`, () => PROJECTS.drop(s.value, k, id));
-});
 
+/* ───── prévia de cada tipo ───── */
+function pvOf(e) {
+  if (e.type === "folder") return FILEUI.folderSVG(PROJECTS.count(e.p), e.p.status === "arquivado" ? "arquivado" : "");
+  if (e.kind === "file") { try { return DRAWER.mini({ ...e.f, seconds: 0 }); } catch { return UI.I.doc; } }
+  if (e.kind === "board") return `<img class="shot" src="/api/boards/${encodeURIComponent(e.id)}?preview=map&width=520" alt="" loading="lazy" onerror="this.remove()">`;
+  if (e.kind === "deck" && e.id in XL.decks) { try { return CARDS.pvDeckReal(XL.decks[e.id]); } catch {} }
+  if (e.kind === "song" && e.id in XL.songs) { try { return CARDS.pvSong(e.id); } catch {} }
+  return `<span class="ico">${UI.I[e.kind === "program" ? "list" : e.kind === "share" ? "link" : "doc"] || UI.I.doc}</span>`;
+}
+const hrefOf = (e) => {
+  const id = encodeURIComponent(e.id);
+  if (e.type === "folder") return "arquivos.html?pasta=pj:" + e.id;
+  return { file: "deck.html?f=" + id, board: "/b/" + id, deck: "/p/" + id, song: "estudio.html?song=" + id, program: "programa.html?id=" + id, brand: "marcas.html?id=" + id, share: "/shares/" + id }[e.kind];
+};
+const tile = (e) => `<div class="fx ${e.type === "folder" ? "folder" : e.kind}${sel === e.key ? " on" : ""}" data-key="${esc(e.key)}" draggable="true" role="option" aria-selected="${sel === e.key}">
+  ${e.star ? `<span class="fx-star">${UI.I.star}</span>` : ""}<div class="fx-pv">${pvOf(e)}</div>
+  <div class="fx-n">${renaming === e.key ? `<input value="${esc(e.name)}" aria-label="Novo nome">` : esc(e.name)}</div>
+  <div class="fx-s">${e.type === "folder" ? "Pasta · " + e.sub : esc(e.label) + (e.updated ? " · " + esc(e.updated) : "")}</div></div>`;
+
+/* ───── desenhar ───── */
+const LOCS = [["raiz", "Meus arquivos"], ["recentes", "Recentes"], ["compartilhados", "Compartilhados comigo"], ["padrao", "Padrão"], ["arquivado", "Arquivados"], ["lixeira", "Lixeira"]];
+let cur = [];
 function render() {
-  projectsRow();
-  const inPj = pasta.startsWith("pj:");
-  UI.qs("#pjview").hidden = !inPj; UI.qs(".f-area").hidden = inPj; UI.qs("#fds").hidden = inPj;
-  if (inPj) { UI.qs("#who").innerHTML = ""; return projectView(); }
-  const p = XL.people[UI.me()];
-  UI.qs("#who").innerHTML = `<span class="avatar">${p.ini}</span><span><b>${esc(p.name)}</b><small>${esc(p.title)} · ${XL.roles[p.role].name}. Seus arquivos e os que dividiram com você.</small></span><button class="chip" onclick="UI.meSheet()">Trocar</button>`;
-  UI.qs("#fds").innerHTML = FILEUI.shortcuts(pasta);
-  const [t, d] = title(), L = visible();
-  UI.qs("#t").textContent = t;
-  UI.qs("#n").textContent = `${L.length} ${L.length === 1 ? "arquivo" : "arquivos"}`;
-  UI.qs("#note").textContent = d + (pasta === "lixeira" ? " Restaure ou exclua para sempre." : pasta === "padrao" ? " Use um modelo para começar um arquivo novo na pasta dele." : " Arraste um arquivo até uma pasta para mover.");
-  UI.qs("#bulk").innerHTML = pasta === "lixeira" && L.length ? `<button class="btn danger" id="empty">${confirmId === "all" ? "Confirmar: esvaziar" : "Esvaziar lixeira"}</button>` : "";
-  UI.qs("#empty") && (UI.qs("#empty").onclick = () => { if (confirmId !== "all") { confirmId = "all"; return render(); } L.forEach((f) => FILES.destroy(f.id)); confirmId = null; selId = null; done("Lixeira esvaziada"); });
-  UI.qs("#list").className = "fls" + (view === "list" ? " list" : "");
-  if (selId && !L.some((f) => f.id === selId)) selId = null;
-  if (!selId && L.length && !isMobile()) selId = L[0].id;
-  UI.qs("#list").innerHTML = L.map((f) => FILEUI.card(f, f.id === selId)).join("") || `<div class="empty"><b>${pasta === "lixeira" ? "Lixeira vazia" : q ? "Nada encontrado" : "Pasta vazia"}</b>${pasta === "lixeira" ? "O que você excluir fica aqui por 30 dias." : q ? `Nenhum arquivo com “${esc(q)}”.` : "Crie um deck novo ou arraste um arquivo para cá."}</div>`;
+  cur = entries();
+  if (sel && !cur.some((e) => e.key === sel)) sel = null;
+  const p = PJ();
+  UI.qs("#locs").innerHTML = LOCS.map(([k, n]) => `<a href="arquivos.html${k === "raiz" ? "" : "?pasta=" + k}" class="${loc === k ? "on" : ""}">${n}</a>`).join("");
+  const person = XL.people[me()];
+  UI.qs("#who").innerHTML = person ? `<span class="avatar">${person.ini}</span><span><b>${esc(person.name)}</b><small>Só o que você criou. O que dividiram com você fica em Compartilhados.</small></span>` : "";
+  const locName = p ? p.name : (LOCS.find((x) => x[0] === loc) || LOCS[0])[1];
+  UI.qs("#crumb").innerHTML = p ? `<a href="arquivos.html">Meus arquivos</a><span>›</span><h2 id="pjname" title="Enter ou duplo clique para renomear">${esc(locName)}</h2>` : `<h2>${esc(locName)}</h2>`;
+  UI.qs("#n").textContent = `${cur.length} ${cur.length === 1 ? "item" : "itens"}`;
+  const g = UI.qs("#grid");
+  g.className = "fx-grid" + (view === "list" ? " list" : "");
+  g.innerHTML = cur.map(tile).join("") || `<div class="fx-empty"><b>${q ? "Nada encontrado" : loc === "lixeira" ? "Lixeira vazia" : "Pasta vazia"}</b>${q ? "Nenhum item com “" + esc(q) + "”." : "Arraste arquivos para cá, ou clique com o botão direito para criar."}</div>`;
+  if (renaming) { const i = g.querySelector(".fx-n input"); if (i) { i.focus(); i.select(); } }
   preview();
 }
+function preview() {
+  const e = cur.find((x) => x.key === sel);
+  const v = UI.qs("#pvw");
+  if (!e) { v.innerHTML = `<div class="pv-empty">Selecione um item para ver a prévia.</div>`; return; }
+  const meta = e.type === "folder" ? [["Tipo", "Pasta"], ["Itens", PROJECTS.count(e.p)], ["Descrição", e.p.desc || "—"]] : [["Tipo", e.label], ["Atualizado", e.updated || "—"], ["Dono", e.mine ? "Você" : "Outra pessoa"]];
+  v.innerHTML = `<div class="pv-in pv-info"><div class="fx-pv">${pvOf(e)}</div><h3>${esc(e.name)}</h3><div class="pv-meta">${meta.map(([k, x]) => `<div><span class="lbl">${k}</span><b>${esc(String(x))}</b></div>`).join("")}</div>
+    <div class="pv-acts"><button data-pa="open">${UI.I.slides}Abrir</button>${canRename(e) ? `<button data-pa="rename">Renomear</button>` : ""}<button data-pa="menu">Mais opções…</button></div></div>`;
+  v.querySelectorAll("[data-pa]").forEach((b) => (b.onclick = (ev) => (b.dataset.pa === "open" ? open(e) : b.dataset.pa === "rename" ? startRename(e.key) : menu(e, ev.clientX, ev.clientY))));
+  try { XLOOK.hydrate(v); } catch {}
+}
 
-/* ── prévia e ações ── */
-function previewHTML(f) {
-  if (!f) return `<div class="pv-empty">Escolha um arquivo para ver a prévia.</div>`;
-  const own = XL.people[f.owner];
-  const acts = f.status === "lixeira"
-    ? `<button data-a="restore">${UI.I.back}Restaurar</button><button data-a="destroy" class="danger${confirmId === f.id ? " confirm" : ""}">${UI.I.trash}${confirmId === f.id ? "Confirmar" : "Excluir para sempre"}</button><button data-a="dup">${UI.I.plus}Duplicar</button>`
-    : `<button data-a="edit">${UI.I.slides}Editar</button>${f.status === "padrao" ? `<button data-a="use">${UI.I.plus}Usar modelo</button>` : `<button data-a="dup">${UI.I.plus}Duplicar</button>`}<button data-a="${f.status === "arquivado" ? "unarchive" : "archive"}">${UI.I.archive}${f.status === "arquivado" ? "Desarquivar" : "Arquivar"}</button>
-       <button data-a="star">${UI.I.star}${f.star ? "Tirar estrela" : "Favoritar"}</button><button data-a="pin">${UI.I.pin}${f.status === "padrao" ? "Tirar do padrão" : "Tornar padrão"}</button><button data-a="trash" class="danger">${UI.I.trash}Excluir</button>`;
-  return `<div class="pv-in">
-    <div class="pv-h">${UI.I.doc}<span class="grow">Prévia do arquivo</span>${isMobile() ? `<button class="icon-btn" onclick="UI.closeSheet()" aria-label="Fechar">${UI.I.x}</button>` : ""}</div>
-    <div class="slide song animate" data-video>${DRAWER.template({ ...f, seconds: 0 })}</div>
-    <div><h3>${esc(f.name)}</h3><p class="lbl" style="margin-top:4px">${FILEUI.KIND[f.folder] || "Deck"} · ${f.slides} ${f.slides === 1 ? "slide" : "slides"}</p></div>
-    <div class="pv-meta"><div><span class="lbl">Pasta</span><b>${FILEUI.folderName(f.folder)}</b></div><div><span class="lbl">Estado</span><b>${FILEUI.statusName(f) || "Ativo"}</b></div><div><span class="lbl">Atualizado</span><b>${f.status === "lixeira" ? "excluído " + (f.deleted || "agora") : f.updated}</b></div><div><span class="lbl">Dono</span><b>${esc(own?.name.split(" ").slice(0, 2).join(" "))}</b></div></div>
-    ${f.desc ? `<div><span class="lbl">Descrição</span><p class="pv-desc" style="margin-top:4px">${esc(f.desc)}</p></div>` : ""}
-    <div class="pv-ppl"><span class="lbl">Compartilhado com</span>${[f.owner, ...f.shared].map((k) => `<div><span class="avatar" style="width:26px;height:26px;font-size:10px">${XL.people[k].ini}</span>${esc(XL.people[k].name)}${k === UI.me() ? " (você)" : ""}${k === f.owner ? " · dono" : ""}</div>`).join("")}</div>
-    ${f.status !== "lixeira" ? `<label class="field pv-move"><span class="lbl">Mover para a pasta</span><select data-move>${FILES.FOLDERS.map(([k, n]) => `<option value="${k}" ${k === f.folder ? "selected" : ""}>${n}</option>`).join("")}</select></label>` : `<p class="pv-desc">Restaurar devolve o arquivo para ${FILEUI.folderName(f.folder)}.</p>`}
-    <div class="pv-acts">${acts}</div>
-  </div>`;
+/* ───── ações ───── */
+const canRename = (e) => e && (e.type === "folder" || ["file", "board", "deck"].includes(e.kind)) && (e.type === "folder" || e.kind !== "file" || e.mine);
+function open(e) { if (e) location.href = hrefOf(e); }
+function startRename(key) { const e = cur.find((x) => x.key === key); if (!canRename(e)) return; sel = key; renaming = key; render(); }
+async function commitRename(value) {
+  const e = cur.find((x) => x.key === renaming); renaming = null;
+  const name = (value || "").trim();
+  if (!e || !name || name === e.name) return render();
+  const old = e.name;
+  try {
+    if (e.type === "folder") { PROJECTS.save({ ...e.p, name }); return done(`Pasta renomeada para ${name}`, () => PROJECTS.save({ ...PROJECTS.get(e.id), name: old })); }
+    if (e.kind === "file") { FILES.update(e.id, { name }); return done(`Renomeado para ${name}`, () => FILES.update(e.id, { name: old })); }
+    await renameRemote(e.kind, e.id, name);
+    const src = e.kind === "board" ? XL.boards : XL.decks; if (e.id in src) src[e.id].title = name;
+    // o nome guardado nas pastas também
+    PROJECTS.list(true).forEach((p) => { const it = p.items.find((x) => x.kind === e.kind && x.id === e.id); if (it && it.label) { it.label = name; PROJECTS.save(p); } });
+    done(`Renomeado para ${name}`);
+  } catch (err) { done("Não deu para renomear: " + (err.message || err)); }
 }
-function preview(openSheet) {
-  const f = selId && FILES.get(selId);
-  if (isMobile()) { if (openSheet && f) { const sh = UI.sheet(previewHTML(f)); bindPreview(sh, f); XLOOK.hydrate(sh); } return; }
-  UI.qs("#pvw").innerHTML = previewHTML(f);
-  if (f) bindPreview(UI.qs("#pvw"), f);
-  XLOOK.hydrate(UI.qs("#pvw"));
+async function renameRemote(kind, id, name) {
+  const base = kind === "board" ? "/api/boards/" : "/api/presentations/";
+  const tok = window.XCLOUD && XCLOUD.token ? await XCLOUD.token() : null;
+  const h = { "Content-Type": "application/json", ...(tok ? { Authorization: "Bearer " + tok } : {}) };
+  const r = await fetch(base + encodeURIComponent(id), { headers: h }); if (!r.ok) throw new Error("não encontrado");
+  const doc = await r.json();
+  if (doc.title && typeof doc.title === "object") { const k = doc.title.pt != null ? "pt" : Object.keys(doc.title)[0]; doc.title = { ...doc.title, [k]: name }; } else doc.title = name;
+  doc.updatedAt = Date.now();
+  const w = await fetch(base + encodeURIComponent(id), { method: "PUT", headers: h, body: JSON.stringify(doc) }); if (!w.ok) throw new Error("sem permissão");
 }
-function bindPreview(root, f) {
-  root.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => act(b.dataset.a, f)));
-  const mv = root.querySelector("[data-move]");
-  mv && (mv.onchange = () => { FILES.update(f.id, { folder: mv.value }); done(`Movido para ${FILEUI.folderName(mv.value)}`, () => FILES.update(f.id, { folder: f.folder })); });
-}
-function act(a, f) {
-  const undo = (patch) => () => FILES.update(f.id, patch);
-  if (a !== "destroy") confirmId = null;
-  if (a === "edit") return edit(f);
-  if (a === "star") { FILES.update(f.id, { star: !f.star }); return done(f.star ? "Estrela removida" : "Favoritado"); }
-  if (a === "archive") { FILES.update(f.id, { status: "arquivado" }); return done("Arquivado", undo({ status: f.status })); }
-  if (a === "unarchive") { FILES.update(f.id, { status: "ativo" }); return done(`Voltou para ${FILEUI.folderName(f.folder)}`); }
-  if (a === "pin") { FILES.update(f.id, { status: f.status === "padrao" ? "ativo" : "padrao" }); return done(f.status === "padrao" ? "Saiu do padrão" : "Agora é um modelo padrão", undo({ status: f.status })); }
-  if (a === "trash") { FILES.update(f.id, { status: "lixeira", prev: f.status, deleted: "agora" }); return done("Movido para a lixeira", undo({ status: f.status })); }
-  if (a === "restore") { FILES.update(f.id, { status: f.prev && f.prev !== "lixeira" ? f.prev : "ativo" }); return done(`Restaurado em ${FILEUI.folderName(f.folder)}`); }
-  if (a === "destroy") { if (confirmId !== f.id) { confirmId = f.id; return preview(true); } FILES.destroy(f.id); confirmId = null; selId = null; return done("Excluído para sempre"); }
-  if (a === "dup" || a === "use") {
-    const n = FILES.add({ ...f, id: "u" + Date.now().toString(36), name: a === "use" ? f.name.replace(/^Modelo · /, "Novo ") : f.name + " (cópia)", status: "ativo", owner: UI.me(), shared: [], star: false, updated: "hoje", deleted: null });
-    selId = n.id; if (a === "use") pasta = n.folder;
-    return done(a === "use" ? `Criado em ${FILEUI.folderName(n.folder)} a partir do modelo` : "Cópia criada");
+/* mover um item para uma pasta (sai da pasta onde está aberto, como no Finder) */
+function moveTo(e, pid) {
+  const target = PROJECTS.get(pid); if (!target || e.type === "folder") return;
+  const from = PJ();
+  if (e.kind === "file") {
+    const was = { folder: e.f.folder };
+    if (from && !from.slideFolder) PROJECTS.drop(from.id, "file", e.id);
+    if (target.slideFolder) FILES.update(e.id, { folder: target.slideFolder, status: "ativo" });
+    else PROJECTS.add(pid, "file", e.id);
+    return done(`${e.name} → ${target.name}`, () => { FILES.update(e.id, was); if (!target.slideFolder) PROJECTS.drop(pid, "file", e.id); });
   }
+  if (from && from.id !== pid) PROJECTS.drop(from.id, e.kind, e.id);
+  PROJECTS.add(pid, e.kind, e.id);
+  done(`${e.name} → ${target.name}`, () => { PROJECTS.drop(pid, e.kind, e.id); if (from) PROJECTS.add(from.id, e.kind, e.id); });
 }
-/* Editar: abre o editor de deck (todos os slides, fundo, trilha); a gaveta fica para a edição rápida. */
-function edit(f) { location.href = "deck.html?f=" + f.id; }
-function quickEdit(f) {
-  DRAWER.open({ editor: () => "deck.html?f=" + f.id, kind: FILEUI.KIND[f.folder] || "Deck", meta: f.name, eyebrow: f.eyebrow, title: f.title, text: f.text, bg: f.bg, font: f.font, ink: f.ink, layout: f.layout, per: f.per,
-    slides: f.slides > 1 ? Array.from({ length: Math.min(f.slides, 6) }, (_, k) => (k ? { eyebrow: String(k + 1).padStart(2, "0"), title: `${f.title} · ${k + 1}`, text: "" } : { eyebrow: f.eyebrow, title: f.title, text: f.text })) : null,
-    onSave: (r) => { FILES.update(f.id, { title: r.title, text: r.text, eyebrow: r.eyebrow ?? f.eyebrow, bg: r.bg, font: r.font, layout: r.layout, per: r.per, ink: r.ink, updated: "hoje" }); done("Arquivo salvo"); } });
+function trash(e) {
+  if (e.type === "folder") {
+    if (e.p.slideFolder || PROJECTS.count(e.p)) { PROJECTS.save({ ...e.p, status: "arquivado" }); return done(`Pasta ${e.name} arquivada`, () => PROJECTS.save({ ...PROJECTS.get(e.id), status: "ativo" })); }
+    PROJECTS.remove(e.id); return done(`Pasta ${e.name} excluída`, () => PROJECTS.save(e.p));
+  }
+  if (e.kind === "file") { if (!e.mine) return done("Só quem criou pode excluir"); FILES.update(e.id, { status: "lixeira", prev: e.f.status, deleted: "agora" }); return done("Movido para a lixeira", () => FILES.update(e.id, { status: e.f.status })); }
+  const p = PJ(); if (p) { PROJECTS.drop(p.id, e.kind, e.id); return done(`Tirado de ${p.name}`, () => PROJECTS.add(p.id, e.kind, e.id)); }
+  done("Boards e apresentações se excluem dentro deles (menu do editor)");
+}
+function newFolder() {
+  const p = PROJECTS.create("Nova pasta");
+  loc = loc.startsWith("pj:") ? loc : "raiz"; sel = "pj:" + p.id; renaming = sel; done("Pasta criada");
 }
 
+/* ───── menu do botão direito ───── */
+function menu(e, x, y) {
+  UI.qs(".menu-pop")?.remove();
+  const m = document.createElement("div"); m.className = "menu-pop"; m.setAttribute("role", "menu");
+  const B = (a, label, icon = "", kbd = "", dis = false) => `<button data-a="${a}"${dis ? " disabled" : ""}>${icon ? UI.I[icon] || "" : ""}${label}${kbd ? `<kbd>${kbd}</kbd>` : ""}</button>`;
+  const folders = PROJECTS.list().filter((p) => !(PJ() && PJ().id === p.id));
+  const moveSub = `<div class="sub"><button>${UI.I.folder || ""}Mover para…<kbd>›</kbd></button><div class="menu-pop">${folders.map((p) => `<button data-mv="${p.id}">${esc(p.name)}</button>`).join("") || "<button disabled>Nenhuma outra pasta</button>"}<hr><button data-a="newdir-move">Nova pasta com este item</button></div></div>`;
+  let html;
+  if (!e) html = B("newdir", "Nova pasta", "plus", "⇧⌘N") + B("new", "Novo arquivo", "plus", "N") + "<hr>" + B("sort-name", "Ordenar por nome") + B("sort-recent", "Ordenar por recentes") + B("view", view === "grid" ? "Ver como lista" : "Ver como grade");
+  else if (e.type === "folder") html = B("open", "Abrir", "", "⌘O") + B("rename", "Renomear", "", "↵") + "<hr>" + B("archive", e.p.status === "arquivado" ? "Desarquivar" : "Arquivar", "archive") + (e.p.slideFolder ? "" : B("delete", PROJECTS.count(e.p) ? "Excluir (esvazie antes)" : "Excluir pasta", "trash", "", !!PROJECTS.count(e.p)));
+  else if (e.kind === "file" && e.status === "lixeira") html = B("restore", "Restaurar", "back") + "<hr>" + B("destroy", "Excluir para sempre", "trash");
+  else html = B("open", "Abrir", "", "⌘O") + B("rename", "Renomear", "", "↵", !canRename(e)) + (e.kind === "file" ? B("dup", "Duplicar", "plus", "⌘D") + B("star", e.star ? "Tirar estrela" : "Favoritar", "star") : B("copy", "Copiar link", "link")) + "<hr>" + moveSub
+      + (e.kind === "file" ? B("pin", e.status === "padrao" ? "Tirar do padrão" : "Tornar padrão", "pin") + B("archive", e.status === "arquivado" ? "Desarquivar" : "Arquivar", "archive") + "<hr>" + B("trash", "Mover para a lixeira", "trash", "⌘⌫", !e.mine) : PJ() ? "<hr>" + B("trash", "Tirar desta pasta", "x", "⌘⌫") : "");
+  m.innerHTML = html; document.body.append(m);
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + "px";
+  m.onclick = (ev) => {
+    const b = ev.target.closest("button"); if (!b || b.disabled) return;
+    if (b.dataset.mv) { m.remove(); return moveTo(e, b.dataset.mv); }
+    const a = b.dataset.a; if (!a) return; m.remove(); act(a, e);
+  };
+  setTimeout(() => document.addEventListener("pointerdown", (ev) => { if (!m.contains(ev.target)) m.remove(); }, { once: true }), 0);
+}
+function act(a, e) {
+  const f = e && e.f;
+  if (a === "open") return open(e);
+  if (a === "rename") return startRename(e.key);
+  if (a === "newdir") return newFolder();
+  if (a === "new") return UI.createSheet();
+  if (a === "sort-name" || a === "sort-recent") { sort = a.slice(5); UI.qs("#sort").value = sort; return render(); }
+  if (a === "view") { view = view === "grid" ? "list" : "grid"; return render(); }
+  if (a === "copy") { navigator.clipboard?.writeText(new URL(hrefOf(e), location.href).href); return done("Link copiado"); }
+  if (a === "newdir-move") { const p = PROJECTS.create(e.name); moveTo(e, p.id); return; }
+  if (a === "archive" && e.type === "folder") { const st = e.p.status; PROJECTS.save({ ...e.p, status: st === "arquivado" ? "ativo" : "arquivado" }); return done(st === "arquivado" ? "Pasta de volta" : "Pasta arquivada"); }
+  if (a === "delete") { PROJECTS.remove(e.id); return done(`Pasta ${e.name} excluída`, () => PROJECTS.save(e.p)); }
+  if (a === "trash") return trash(e);
+  if (!f) return;
+  if (a === "dup") { const n = FILES.add({ ...f, id: "u" + Date.now().toString(36), name: f.name + " (cópia)", status: "ativo", owner: me(), shared: [], star: false, updated: "hoje", deleted: null }); sel = "file:" + n.id; return done("Cópia criada"); }
+  if (a === "star") { FILES.update(f.id, { star: !f.star }); return done(f.star ? "Estrela removida" : "Favoritado"); }
+  if (a === "pin") { FILES.update(f.id, { status: f.status === "padrao" ? "ativo" : "padrao" }); return done(f.status === "padrao" ? "Saiu do padrão" : "Agora é um modelo padrão", () => FILES.update(f.id, { status: f.status })); }
+  if (a === "archive") { FILES.update(f.id, { status: f.status === "arquivado" ? "ativo" : "arquivado" }); return done(f.status === "arquivado" ? "Desarquivado" : "Arquivado", () => FILES.update(f.id, { status: f.status })); }
+  if (a === "restore") { FILES.update(f.id, { status: f.prev && f.prev !== "lixeira" ? f.prev : "ativo" }); return done("Restaurado"); }
+  if (a === "destroy") { FILES.destroy(f.id); sel = null; return done("Excluído para sempre"); }
+}
 let tt;
 function done(msg, undo) {
   UI.refreshNav(); render();
-  if (isMobile()) UI.closeSheet();
   const t = UI.qs("#toast");
-  t.innerHTML = `<span>${msg}</span>${undo ? '<button id="undo">Desfazer</button>' : ""}`;
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button id="undo">Desfazer</button>' : ""}`;
   t.classList.add("on");
   undo && (UI.qs("#undo").onclick = () => { undo(); t.classList.remove("on"); UI.refreshNav(); render(); });
   clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 4000);
 }
 
-/* ── cliques, menu ⋮, arrastar para pasta ── */
-UI.qs("#list").addEventListener("click", (e) => {
-  const st = e.target.closest("[data-star]"); if (st) { const f = FILES.get(st.dataset.star); FILES.update(f.id, { star: !f.star }); UI.refreshNav(); return render(); }
-  const mo = e.target.closest("[data-more]"); if (mo) return menu(mo);
-  const c = e.target.closest(".fl"); if (!c) return;
-  selId = c.dataset.id; confirmId = null;
-  UI.qsa(".fl").forEach((x) => x.classList.toggle("on", x === c));
-  preview(true);
+/* ───── mouse e teclado (como o Finder) ───── */
+const grid = UI.qs("#grid");
+const entryOf = (el) => el && cur.find((x) => x.key === el.dataset.key);
+grid.addEventListener("click", (ev) => {
+  if (ev.target.closest(".fx-n input")) return;
+  const t = ev.target.closest(".fx");
+  if (!t) { sel = null; grid.querySelectorAll(".fx.on").forEach((x) => x.classList.remove("on")); return preview(); }
+  // clicar no nome de um item já selecionado também renomeia (depois de uma pausa, como no Finder)
+  if (sel === t.dataset.key && ev.target.closest(".fx-n") && ev.detail === 1) { clearTimeout(grid._rn); grid._rn = setTimeout(() => startRename(t.dataset.key), 650); return; }
+  sel = t.dataset.key; grid.querySelectorAll(".fx").forEach((x) => x.classList.toggle("on", x === t)); grid.focus({ preventScroll: true }); preview();
 });
-UI.qs("#list").addEventListener("dblclick", (e) => { const c = e.target.closest(".fl"); if (c && !e.target.closest("button")) edit(FILES.get(c.dataset.id)); });
-UI.qs("#list").addEventListener("keydown", (e) => { const c = e.target.closest(".fl"); if (c && e.key === "Enter") c.click(); });
-function menu(btn) {
-  const f = FILES.get(btn.dataset.more); UI.qs(".menu-pop")?.remove();
-  const m = document.createElement("div"); m.className = "menu-pop"; m.setAttribute("role", "menu");
-  m.innerHTML = f.status === "lixeira" ? `<button data-a="restore">${UI.I.back}Restaurar</button><hr><button data-a="destroy" class="danger">${UI.I.trash}Excluir para sempre</button>`
-    : `<button data-a="edit">${UI.I.slides}Editar no slide</button><button data-a="dup">${UI.I.plus}Duplicar</button><button data-a="star">${UI.I.star}${f.star ? "Tirar estrela" : "Favoritar"}</button><hr>${FILES.FOLDERS.filter(([k]) => k !== f.folder).map(([k, n]) => `<button data-mv="${k}">${UI.I.folder}Mover para ${n}</button>`).join("")}<hr><button data-a="${f.status === "arquivado" ? "unarchive" : "archive"}">${UI.I.archive}${f.status === "arquivado" ? "Desarquivar" : "Arquivar"}</button><button data-a="trash" class="danger">${UI.I.trash}Excluir</button>`;
-  document.body.append(m);
-  const r = btn.getBoundingClientRect();
-  m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + "px"; m.style.left = Math.max(8, r.right - m.offsetWidth) + "px";
-  m.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; m.remove(); selId = f.id; if (b.dataset.mv) { FILES.update(f.id, { folder: b.dataset.mv }); return done(`Movido para ${FILEUI.folderName(b.dataset.mv)}`, () => FILES.update(f.id, { folder: f.folder })); } if (b.dataset.a === "destroy") { confirmId = f.id; return act("destroy", f); } act(b.dataset.a, f); };
-  setTimeout(() => document.addEventListener("pointerdown", (e) => { if (!m.contains(e.target)) m.remove(); }, { once: true }), 0);
+grid.addEventListener("dblclick", (ev) => { clearTimeout(grid._rn); const t = ev.target.closest(".fx"); if (t && !ev.target.closest("input")) open(entryOf(t)); });
+grid.addEventListener("contextmenu", (ev) => {
+  ev.preventDefault();
+  const t = ev.target.closest(".fx");
+  if (t) { sel = t.dataset.key; grid.querySelectorAll(".fx").forEach((x) => x.classList.toggle("on", x === t)); preview(); }
+  menu(t ? entryOf(t) : null, ev.clientX, ev.clientY);
+});
+grid.addEventListener("keydown", (ev) => {
+  const inp = ev.target.closest(".fx-n input");
+  if (inp) {
+    if (ev.key === "Enter") { ev.preventDefault(); commitRename(inp.value); }
+    else if (ev.key === "Escape") { ev.preventDefault(); renaming = null; render(); grid.focus(); }
+    ev.stopPropagation(); return;
+  }
+});
+grid.addEventListener("focusout", (ev) => { const inp = ev.target.closest?.(".fx-n input"); if (inp && renaming) commitRename(inp.value); });
+document.addEventListener("keydown", (ev) => {
+  if (renaming || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName) || ev.target.isContentEditable || document.body.classList.contains("sheet-open")) return;
+  const mod = ev.metaKey || ev.ctrlKey, i = cur.findIndex((x) => x.key === sel), e = cur[i];
+  if (ev.key === "Enter" && e) { ev.preventDefault(); return startRename(e.key); }
+  if (ev.key === "Enter" && !e && PJ()) { ev.preventDefault(); return renameFolderTitle(); }
+  if (mod && (ev.key.toLowerCase() === "o" || ev.key === "ArrowDown") && e) { ev.preventDefault(); return open(e); }
+  if (mod && ev.key === "ArrowUp" && PJ()) { ev.preventDefault(); location.href = "arquivos.html"; return; }
+  if (mod && ev.key === "Backspace" && e) { ev.preventDefault(); return trash(e); }
+  if (mod && ev.key.toLowerCase() === "d" && e && e.kind === "file") { ev.preventDefault(); return act("dup", e); }
+  if (mod && ev.shiftKey && ev.key.toLowerCase() === "n") { ev.preventDefault(); return newFolder(); }
+  if (ev.key === "Escape") { sel = null; UI.qs(".menu-pop")?.remove(); return render(); }
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(ev.key) && cur.length && !mod) {
+    ev.preventDefault();
+    const tiles = [...grid.querySelectorAll(".fx")], top = tiles[0]?.offsetTop, cols = view === "list" ? 1 : Math.max(1, tiles.filter((t) => t.offsetTop === top).length);
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[ev.key];
+    const n = i < 0 ? 0 : Math.max(0, Math.min(cur.length - 1, i + step));
+    sel = cur[n].key; render(); grid.querySelector(".fx.on")?.scrollIntoView({ block: "nearest" });
+  }
+});
+/* renomear a pasta aberta pelo título (Enter sem nada selecionado, ou duplo clique no título) */
+function renameFolderTitle() {
+  const h = UI.qs("#pjname"), p = PJ(); if (!h || !p) return;
+  h.contentEditable = "true"; h.focus(); document.getSelection().selectAllChildren(h);
+  const fin = (ok) => { h.contentEditable = "false"; const n = h.textContent.trim(); if (ok && n && n !== p.name) { PROJECTS.save({ ...p, name: n }); done(`Pasta renomeada para ${n}`, () => PROJECTS.save({ ...PROJECTS.get(p.id), name: p.name })); } else render(); };
+  h.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); h.onblur = null; fin(true); } if (ev.key === "Escape") { ev.preventDefault(); h.onblur = null; fin(false); } };
+  h.onblur = () => fin(true);
 }
-document.addEventListener("dragstart", (e) => { const c = e.target.closest?.(".fl"); if (c) { e.dataTransfer.setData("text/plain", c.dataset.id); e.dataTransfer.effectAllowed = "move"; } });
-document.addEventListener("dragover", (e) => { const d = e.target.closest?.("[data-drop]"); if (d && d.dataset.drop !== "tudo") { e.preventDefault(); d.classList.add("drop"); } });
-document.addEventListener("dragleave", (e) => { e.target.closest?.("[data-drop]")?.classList.remove("drop"); });
-document.addEventListener("drop", (e) => {
-  const d = e.target.closest?.("[data-drop]"); if (!d) return; e.preventDefault(); d.classList.remove("drop");
-  const f = FILES.get(e.dataTransfer.getData("text/plain")), k = d.dataset.drop; if (!f) return;
-  const was = { folder: f.folder, status: f.status };
-  if (k === "lixeira") FILES.update(f.id, { status: "lixeira", prev: f.status, deleted: "agora" });
-  else if (k === "arquivado" || k === "padrao") FILES.update(f.id, { status: k });
-  else FILES.update(f.id, { folder: k, status: "ativo" });
-  done(`${f.name} → ${d.querySelector("b").textContent}`, () => FILES.update(f.id, was));
+UI.qs("#crumb").addEventListener("dblclick", (ev) => ev.target.closest("#pjname") && renameFolderTitle());
+/* arrastar até uma pasta */
+document.addEventListener("dragstart", (ev) => { const t = ev.target.closest?.(".fx"); if (t) { ev.dataTransfer.setData("text/plain", t.dataset.key); ev.dataTransfer.effectAllowed = "move"; } });
+document.addEventListener("dragover", (ev) => { const d = ev.target.closest?.(".fx.folder"); if (d) { ev.preventDefault(); d.classList.add("drop"); } });
+document.addEventListener("dragleave", (ev) => ev.target.closest?.(".fx.folder")?.classList.remove("drop"));
+document.addEventListener("drop", (ev) => {
+  const d = ev.target.closest?.(".fx.folder"); if (!d) return; ev.preventDefault(); d.classList.remove("drop");
+  const e = cur.find((x) => x.key === ev.dataTransfer.getData("text/plain")); if (!e || e.key === d.dataset.key) return;
+  moveTo(e, d.dataset.key.slice(3));
 });
 
-UI.qs("#q").oninput = (e) => { q = e.target.value.toLowerCase(); render(); };
-UI.qs("#sort").onchange = (e) => { sort = e.target.value; render(); };
+UI.qs("#new").innerHTML = UI.I.plus + "Novo"; UI.qs("#new").onclick = UI.createSheet;
+UI.qs("#newdir").innerHTML = UI.I.plus + "Nova pasta"; UI.qs("#newdir").onclick = newFolder;
+UI.qs("#pdf").onclick = () => PDFIMPORT.pick((r) => {
+  const p = PJ(); const f = PDFIMPORT.toFile(r, p && p.slideFolder ? p.slideFolder : "pregacao");
+  if (p && !p.slideFolder) PROJECTS.add(p.id, "file", f.id);
+  setTimeout(() => (location.href = "deck.html?f=" + f.id), 700);
+});
+UI.qsa(".view-t button")[0].innerHTML = UI.I.board; UI.qsa(".view-t button")[1].innerHTML = UI.I.list;
 UI.qsa(".view-t button").forEach((b) => (b.onclick = () => { view = b.dataset.v; UI.qsa(".view-t button").forEach((x) => x.classList.toggle("on", x === b)); render(); }));
-addEventListener("resize", () => preview());
+UI.qs("#sort").onchange = (ev) => { sort = ev.target.value; render(); };
+UI.qs("#q").oninput = (ev) => { q = ev.target.value.toLowerCase(); render(); };
 render();
 </script>
 </body>

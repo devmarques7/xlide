@@ -155,11 +155,13 @@
     if (tab === "kit") return location.hash === "#avisos" ? "avisos" : location.hash === "#testar" ? "testar" : "kit";
     return tab;
   }
-  const projTotal = () => { try { const seen = new Set(); (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado").forEach((p) => (p.items || []).forEach((it) => seen.add(it.kind + ":" + it.id))); return seen.size; } catch { return 0; } };
+  const projTotal = () => { try { const seen = new Set(); (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado").forEach((p) => (p.items || []).forEach((it) => it.kind !== "file" && seen.add(it.kind + ":" + it.id))); return seen.size; } catch { return 0; } };
   const count = (k) => (k === "files" ? FILES.mine().filter((f) => f.status === "ativo").length + projTotal() : window.XL && k && XL[k] ? Object.keys(XL[k]).length : "");
   /* projetos de Meus arquivos (xlide_kv "projects", sincronizado pelo cloud.js) */
-  const projItems = () => { try { return (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado").map((p) => ["pasta:pj:" + p.id, "arquivos.html?pasta=pj:" + p.id, p.name, "folder", (p.items || []).length]); } catch { return []; } };
-  const fileItems = () => { const c = FILES.counts(); return [...FOLDERS.map(([k, n]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, "folder", c[k] || 0]), ...STATUS.map(([k, n, , ic]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, ic, c[k] || 0])]; };
+  const projList = () => { try { return (JSON.parse(localStorage.getItem("xlide.v2.projects") || "[]") || []).filter((p) => p && p.status !== "arquivado"); } catch { return []; } };
+  const projCount = (p, fc) => (p.items || []).filter((x) => x.kind !== "file").length + (p.slideFolder ? fc[p.slideFolder] || 0 : 0) + (p.items || []).filter((x) => x.kind === "file").length;
+  const projItems = () => { const fc = FILES.counts(); return projList().map((p) => ["pasta:pj:" + p.id, "arquivos.html?pasta=pj:" + p.id, p.name, "folder", projCount(p, fc)]); };
+  const fileItems = () => { const c = FILES.counts(), done = new Set(projList().map((p) => p.slideFolder).filter(Boolean)); return [...FOLDERS.filter(([k]) => !done.has(k)).map(([k, n]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, "folder", c[k] || 0]), ...STATUS.map(([k, n, , ic]) => ["pasta:" + k, "arquivos.html?pasta=" + k, n, ic, c[k] || 0])]; };
   /* Grupos recolhíveis: abre sozinho o grupo da página atual; o resto lembra o que você abriu. */
   const NK = "xlide.v2.nav";
   const navOpen = () => { try { return JSON.parse(localStorage.getItem(NK)) || {}; } catch { return {}; } };
@@ -173,9 +175,9 @@
         if (x[0] !== "arquivos") return it(x);
         const inFiles = on === "arquivos" || String(on).startsWith("pasta:"), o = open.Arquivos ?? inFiles;
         const subI = ([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}" href="${f}" data-k="${k}" title="${String(n).replace(/"/g, "&quot;")}">${I[ic]}<span>${n}</span><em>${c ?? 0}</em></a>`;
-        const pjs = projItems(), pjKids = pjs.length ? `<span class="sb-sub">Projetos</span>${pjs.map(subI).join("")}` : "";
+        const pjs = projItems(), pjKids = `<span class="sb-sub">Pastas</span>${pjs.map(subI).join("")}`;
         const kids = fileItems().map(([k, f, n, ic, c]) => `<a class="sb-i sub${k === on ? " on" : ""}${/arquivado|lixeira|padrao/.test(k) ? " st" : ""}" href="${f}" data-k="${k}">${I[ic]}<span>${n}</span><em>${c ?? 0}</em></a>`).join("");
-        return `<div class="sb-tree${o ? " open" : ""}" data-g="Arquivos"><div class="sb-row">${it(x)}<button class="sb-caret sb-flybtn" type="button" data-fly="Arquivos" aria-label="Atalhos de Arquivos" title="Atalhos">${GRID}</button><button class="sb-caret" type="button" data-tg="Arquivos" aria-expanded="${o}" aria-label="Mostrar pastas">${CARET}</button></div><div class="sb-kids">${pjKids}<span class="sb-sub">Pastas</span>${kids}</div></div>`;
+        return `<div class="sb-tree${o ? " open" : ""}" data-g="Arquivos"><div class="sb-row">${it(x)}<button class="sb-caret sb-flybtn" type="button" data-fly="Arquivos" aria-label="Atalhos de Arquivos" title="Atalhos">${GRID}</button><button class="sb-caret" type="button" data-tg="Arquivos" aria-expanded="${o}" aria-label="Mostrar pastas">${CARET}</button></div><div class="sb-kids">${pjKids}<span class="sb-sub">Lugares</span>${kids}</div></div>`;
       }).join("")}</div>`;
       const has = G.items.some(([k]) => k === on), o = open[G.g] ?? has;
       return `<div class="sb-g${o ? " open" : ""}" data-g="${G.g}"><div class="sb-hrow"><button class="sb-h" type="button" data-fly="${G.g}" title="Atalhos de ${G.g}"><span>${G.g}</span>${has && !o ? '<i class="sb-dot"></i>' : ""}</button><button class="sb-caret" type="button" data-tg="${G.g}" aria-expanded="${o}" aria-label="Abrir ou fechar ${G.g}">${CARET}</button></div><div class="sb-kids">${G.items.map(it).join("")}</div></div>`;
