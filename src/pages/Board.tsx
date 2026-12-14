@@ -26,6 +26,7 @@ import { ReelPlayer } from "./board/reel-player";
 import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
 import { Moodboard, type View as MoodViewState } from "./board/moodboard";
 import { ProfilesDock } from "./board/profiles-dock";
+import { SessionsBar } from "./board/sessions-bar";
 import { Inspector, MapPalette, NodeDetail, Overview } from "./board/side-panel";
 import { setAutoplay, useAutoplay, VideoTile } from "./board/inline-video";
 
@@ -1133,6 +1134,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
             )}
           </span>
         </div>
+        <SessionsBar boardId={original.id} accent={accent} />
         </div>
 
         {/* Top-right: view + connect */}
