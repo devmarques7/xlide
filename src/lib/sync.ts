@@ -16,6 +16,53 @@ export type SyncMessage =
 
 type Envelope = SyncMessage & { _id?: string; _role?: Role };
 
+/* Um canal Realtime por sala na página inteira. O supabase-js devolve o mesmo canal para o mesmo nome,
+   e registrar callbacks depois do subscribe() quebra ("cannot add presence callbacks … after subscribe()").
+   Isso acontecia no link do cliente com o mapa e o moodboard montados juntos. Agora quem chega depois
+   reaproveita o canal e recebe tudo por aqui. */
+interface RtUser { deliver: (m: Envelope) => void; status: (s: string) => void; role: Role }
+const rtRooms = new Map<string, { ch: RealtimeChannel; users: Set<RtUser>; subscribed: boolean }>();
+function joinRealtime(room: string, client: string, user: RtUser) {
+  let r = rtRooms.get(room);
+  if (!r) {
+    const ch = supabase!.channel(`xlide-sync:${room}`, { config: { broadcast: { self: false }, presence: { key: client } } });
+    const entry = { ch, users: new Set<RtUser>(), subscribed: false };
+    r = entry;
+    rtRooms.set(room, entry);
+    ch.on("broadcast", { event: "m" }, ({ payload }) => payload && entry.users.forEach((u) => u.deliver(payload as Envelope)));
+    ch.on("presence", { event: "sync" }, () => {
+      const p = { t: "presence" as const, presenter: 0, remote: 0, viewer: 0 };
+      for (const metas of Object.values(ch.presenceState<{ role: Role }>())) {
+        const role = metas[0]?.role;
+        if (role && role in p) p[role]++;
+      }
+      entry.users.forEach((u) => u.deliver(p));
+    });
+    ch.subscribe(async (st) => {
+      if (st === "SUBSCRIBED" && !entry.subscribed) {
+        entry.subscribed = true;
+        const first = [...entry.users][0];
+        await ch.track({ role: first?.role ?? "viewer" });
+      }
+      if (st === "CHANNEL_ERROR" || st === "TIMED_OUT") {
+        if (!entry.subscribed && rtRooms.get(room) === entry) { rtRooms.delete(room); supabase!.removeChannel(ch); }
+      }
+      entry.users.forEach((u) => u.status(st));
+    });
+  } else if (r.subscribed) {
+    queueMicrotask(() => user.status("SUBSCRIBED"));
+  }
+  r.users.add(user);
+  const entry = r;
+  return {
+    ch: entry.ch,
+    leave: () => {
+      entry.users.delete(user);
+      if (!entry.users.size && rtRooms.get(room) === entry) { rtRooms.delete(room); supabase!.removeChannel(entry.ch); }
+    },
+  };
+}
+
 export type SyncStatus = "connecting" | "live" | "local";
 
 /**
@@ -59,6 +106,7 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     let everOpened = false;
     let mode: "rt" | "ws" | "poll" | "none" = "ws";
     let rt: RealtimeChannel | null = null;
+    let leaveRt: (() => void) | null = null;
     let after = 0;
     let pollFails = 0;
 
@@ -104,33 +152,28 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
     /* Supabase Realtime: one shared socket per browser, nothing runs on Vercel. */
     const startRealtime = () => {
       mode = "rt";
-      const ch = supabase!.channel(`xlide-sync:${room}`, { config: { broadcast: { self: false }, presence: { key: client } } });
-      ch.on("broadcast", { event: "m" }, ({ payload }) => payload && deliver(payload as Envelope));
-      ch.on("presence", { event: "sync" }, () => {
-        const p = { t: "presence" as const, presenter: 0, remote: 0, viewer: 0 };
-        for (const metas of Object.values(ch.presenceState<{ role: Role }>())) {
-          const r = metas[0]?.role;
-          if (r && r in p) p[r]++;
-        }
-        deliver(p);
-      });
       let joined = false;
-      ch.subscribe(async (s) => {
-        if (closed) return;
-        if (s === "SUBSCRIBED") {
-          setStatus("live");
-          await ch.track({ role });
-          if (!joined) send({ t: "hello", role });
-          joined = true;
-        } else if (!joined && (s === "CHANNEL_ERROR" || s === "TIMED_OUT")) {
-          // Realtime refused (e.g. private channels only): fall back to the old path.
-          supabase!.removeChannel(ch);
-          rt = null;
-          mode = "ws";
-          connect();
-        } else setStatus("local");
+      const j = joinRealtime(room, client, {
+        role,
+        deliver,
+        status: (s) => {
+          if (closed) return;
+          if (s === "SUBSCRIBED") {
+            setStatus("live");
+            if (!joined) send({ t: "hello", role });
+            joined = true;
+          } else if (!joined && (s === "CHANNEL_ERROR" || s === "TIMED_OUT")) {
+            // Realtime refused (e.g. private channels only): fall back to the old path.
+            leaveRt?.();
+            leaveRt = null;
+            rt = null;
+            mode = "ws";
+            connect();
+          } else setStatus("local");
+        },
       });
-      rt = ch;
+      rt = j.ch;
+      leaveRt = j.leave;
     };
 
     const connect = () => {
@@ -192,7 +235,7 @@ export function useSync(room: string | undefined, role: Role, onMessage: (m: Syn
       clearTimeout(retry);
       clearTimeout(pollTimer);
       ws?.close();
-      if (rt) supabase?.removeChannel(rt);
+      leaveRt?.();
       bc?.close();
     };
   }, [room, role]);
