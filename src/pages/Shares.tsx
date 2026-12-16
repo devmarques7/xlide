@@ -23,7 +23,7 @@ import type { TKey } from "@/lib/i18n";
 type Perm = "view" | "comment" | "edit";
 interface Share {
   id: string; title: string; board_id: string | null; deck_ids: string[]; show_deck: boolean; show_map: boolean; show_mood: boolean; permission: Perm;
-  code: string | null; client?: string | null; cover_image?: string | null; cover_mode?: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: string | null; tour?: boolean; expires_at: string | null; revoked_at: string | null; created_at: string;
+  code: string | null; client?: string | null; cover_image?: string | null; cover_mode?: string | null; emails: string[]; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: string | null; tour?: boolean; access?: "code" | "google"; expires_at: string | null; revoked_at: string | null; created_at: string;
   state: "active" | "expired" | "revoked"; link: string; people?: number; last_seen?: string | null; comments?: number;
 }
 
@@ -164,6 +164,8 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
   const [landscape, setLandscape] = useState(initial?.landscape_only ?? false);
   const [defLang, setDefLang] = useState<string>(initial?.default_lang ?? "");
   const [tour, setTour] = useState(initial?.tour ?? true);
+  // como o cliente entra: só o código (novo padrão) ou login com Google
+  const [access, setAccess] = useState<"code" | "google">(initial?.access ?? "code");
   const [busy, setBusy] = useState(false);
   // decks ligados ao board (identity.board) primeiro
   const sorted = useMemo(() => [...decks].sort((a, b) => Number(b.identity?.board === boardId) - Number(a.identity?.board === boardId) || b.updatedAt - a.updatedAt), [decks, boardId]);
@@ -192,7 +194,7 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
     try {
       const body: Record<string, unknown> = {
         title: title.trim() || board?.title || "", client: client.trim(), cover_image: coverImage, cover_mode: coverMode, board_id: boardId || null, deck_ids: deckIds, show_deck: showDeck, show_map: !!boardId && showMap, show_mood: !!boardId && showMood,
-        permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare, allow_download: download, landscape_only: landscape, default_lang: defLang || null, tour,
+        permission: perm, code: useCode ? code.trim() || true : "", emails, allow_reshare: reshare, allow_download: download, landscape_only: landscape, default_lang: defLang || null, tour, access,
       };
       if (days !== null) body.days = days;
       const s = (await api(initial ? { op: "update", id: initial.id, ...body } : { op: "create", ...body })) as Share;
@@ -255,6 +257,15 @@ function ShareForm({ initial, boardHint, onDone, onCancel }: { initial: Share | 
               {DAYS.map((d) => (
                 <button key={d} type="button" onClick={() => setDays(d)} className={cn("h-9 border px-3 text-xs", days === d ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground")}>
                   {d ? t("shares.daysN", { n: d }) : t("shares.never")}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <Field label={t("shares.access")} hint={t(access === "code" ? "shares.accessCodeHint" : "shares.accessGoogleHint")}>
+            <div className="grid grid-cols-2 border border-border p-0.5">
+              {(["code", "google"] as const).map((a) => (
+                <button key={a} type="button" onClick={() => { setAccess(a); if (a === "code") setUseCode(true); }} className={cn("h-9 px-2 text-xs", access === a ? "bg-foreground text-background" : "text-muted-foreground")}>
+                  {t(a === "code" ? "shares.accessCode" : "shares.accessGoogle")}
                 </button>
               ))}
             </div>

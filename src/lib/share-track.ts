@@ -20,7 +20,7 @@ export class ShareTracker {
   private off: Array<() => void> = [];
   private started = Date.now();
 
-  constructor(private shareId: string, private auth: () => { token: string | null; code?: string }) {}
+  constructor(private shareId: string, private auth: () => { token: string | null; code?: string; visitor?: string }) {}
 
   start() {
     const act = () => (this.lastActive = Date.now());
@@ -110,9 +110,9 @@ export class ShareTracker {
     }
     if (!this.queue.length) return;
     const events = this.queue.splice(0, 300);
-    const { token, code } = this.auth();
-    if (!token) return;
-    const body = JSON.stringify({ op: "track", id: this.shareId, code, auth: token, events });
+    const { token, code, visitor } = this.auth();
+    if (!token && !visitor) return;
+    const body = JSON.stringify({ op: "track", id: this.shareId, code, auth: token || undefined, visitor, events });
     if (beacon && navigator.sendBeacon) {
       navigator.sendBeacon("/api/x/share", new Blob([body], { type: "application/json" }));
       return;

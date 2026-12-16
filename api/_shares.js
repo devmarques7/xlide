@@ -36,6 +36,7 @@ function fields(a, creating) {
   if (a.board_id !== undefined) row.board_id = a.board_id || null;
   if (a.deck_ids !== undefined) row.deck_ids = (Array.isArray(a.deck_ids) ? a.deck_ids : [a.deck_ids]).filter(Boolean).map(String).slice(0, 20);
   for (const k of ["show_deck", "show_map", "show_mood", "allow_reshare", "allow_download", "landscape_only", "tour"]) if (a[k] !== undefined) row[k] = !!a[k];
+  if (a.access !== undefined) row.access = a.access === "code" ? "code" : "google";
   if (a.default_lang !== undefined) row.default_lang = ["pt", "en", "nl"].includes(a.default_lang) ? a.default_lang : null;
   if (a.permission !== undefined) { if (!PERMS.includes(a.permission)) throw new Error("permission: view, comment ou edit"); row.permission = a.permission; }
   if (a.days !== undefined) row.expires_at = daysToDate(a.days);
@@ -163,14 +164,23 @@ async function guestUser(token) {
 const isTeam = async (uid) => !!(await rest(`profiles?select=id&id=eq.${enc(uid)}`).catch(() => []))[0];
 
 /** Confere link, código, login e e-mail. Devolve { share, user, guest, team } ou { error, status }. */
-async function admit(id, code, token, { ref, register } = {}) {
+// access "code": o código basta para ver (visitante anônimo, guardado por um id do aparelho); comentar e editar pedem o Google.
+const anonEmail = (v) => `visitante-${v}@codigo`;
+const cleanVisitor = (v) => (/^[a-z0-9]{8,40}$/i.test(String(v || "")) ? String(v).toLowerCase() : "");
+async function admit(id, code, token, { ref, register, visitor } = {}) {
   const s = await getShare(id);
   const st = shareState(s);
   if (st !== "active") return { error: st, status: st === "not_found" ? 404 : 410 };
   if (s.code && String(code || "").replace(/\s/g, "") !== s.code) return { error: "code", status: 401 };
-  const user = await guestUser(token);
-  if (!user) return { error: "login", status: 401 };
-  const team = await isTeam(user.id);
+  let user = await guestUser(token);
+  let anon = false;
+  if (!user) {
+    const v = cleanVisitor(visitor);
+    if (s.access !== "code" || (s.emails || []).length || !v) return { error: "login", status: 401 };
+    user = { id: null, email: anonEmail(v), name: "Visitante (código)", avatar_url: null };
+    anon = true;
+  }
+  const team = anon ? false : await isTeam(user.id);
   let guest = (await rest(`xlide_share_guests?select=*&share_id=eq.${enc(id)}&email=eq.${enc(user.email)}`))[0] || null;
   if (!guest && !team) {
     let inviter = null;
@@ -183,7 +193,7 @@ async function admit(id, code, token, { ref, register } = {}) {
   } else if (guest && register) {
     await rest(`xlide_share_guests?id=eq.${guest.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ last_seen: new Date().toISOString(), visits: (guest.visits || 0) + 1, name: guest.name || user.name, avatar_url: guest.avatar_url || user.avatar_url }) });
   }
-  return { share: s, user, guest, team };
+  return { share: s, user, guest, team, anon };
 }
 
 function filterBoard(b, s) {
@@ -203,7 +213,7 @@ async function guestRoute(req, res) {
     const s = await getShare(id);
     const st = shareState(s);
     if (st === "not_found") return res.status(404).json({ state: st });
-    return res.json({ id: s.id, title: s.title, client: s.client || null, cover_image: s.cover_image || null, cover_mode: s.cover_mode || "corner", updated: s.updated_at || s.created_at || null, state: st, needs_code: !!s.code, code_len: s.code ? String(s.code).length : 0, permission: s.permission, show_deck: s.show_deck && (s.deck_ids || []).length > 0, show_map: !!(s.board_id && s.show_map), show_mood: !!(s.board_id && s.show_mood), expires_at: s.expires_at, restricted: (s.emails || []).length > 0 });
+    return res.json({ id: s.id, title: s.title, client: s.client || null, cover_image: s.cover_image || null, cover_mode: s.cover_mode || "corner", updated: s.updated_at || s.created_at || null, state: st, access: s.access === "code" ? "code" : "google", needs_code: !!s.code, code_len: s.code ? String(s.code).length : 0, permission: s.permission, show_deck: s.show_deck && (s.deck_ids || []).length > 0, show_map: !!(s.board_id && s.show_map), show_mood: !!(s.board_id && s.show_mood), expires_at: s.expires_at, restricted: (s.emails || []).length > 0 });
   }
   if (op === "check") {
     // 1ª etapa da entrada: só confere o código (sem registrar nada)
@@ -219,7 +229,7 @@ async function guestRoute(req, res) {
     await rest("xlide_share_intents", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ share_id: id }]) });
     return res.json({ ok: true });
   }
-  const adm = await admit(id, b.code ?? req.query.code, token, { ref: b.ref, register: op === "open" });
+  const adm = await admit(id, b.code ?? req.query.code, token, { ref: b.ref, register: op === "open", visitor: b.visitor });
   if (adm.error) return res.status(adm.status).json({ error: adm.error, email: adm.email });
   const { share: s, guest, team } = adm;
   const gid = guest?.id || null;
@@ -233,8 +243,8 @@ async function guestRoute(req, res) {
     const decks = deckList.filter(Boolean);
     const board = rawBoard ? filterBoard(rawBoard, s) : null;
     return res.json({
-      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
-      me: { email: adm.user.email, name: adm.user.name, guest_id: gid, team },
+      share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, access: s.access === "code" ? "code" : "google", expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
+      me: { email: adm.anon ? null : adm.user.email, name: adm.anon ? null : adm.user.name, guest_id: gid, team, anon: !!adm.anon },
       reshare_link: s.allow_reshare && gid ? `${originOf(req)}/c/${s.id}?de=${gid}` : null,
       decks, board, comments,
     });
@@ -251,6 +261,7 @@ async function guestRoute(req, res) {
   }
   if (op === "comment") {
     if (s.permission === "view") return res.status(403).json({ error: "forbidden" });
+    if (adm.anon) return res.status(401).json({ error: "login" }); // comentar pede o Google
     const text = String(b.body || "").trim().slice(0, 4000);
     if (!text) return res.status(400).json({ error: "empty" });
     const rows = await rest("xlide_share_comments", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify([{ share_id: id, guest_id: gid, author_email: adm.user.email, author_name: adm.user.name, area: b.area || null, ref: b.ref || null, label: b.label ? String(b.label).slice(0, 200) : null, body: text }]) });
@@ -269,7 +280,7 @@ export async function shareCanWrite(req, kind, resId) {
   const id = req.headers["x-xlide-share"];
   if (!id || !hasSupabase) return false;
   const adm = await admit(String(id), req.headers["x-xlide-share-code"], bearer(req, null)).catch(() => ({ error: "x" }));
-  if (adm.error || adm.share.permission !== "edit") return false;
+  if (adm.error || adm.anon || adm.share.permission !== "edit") return false;
   const ok = kind === "deck" ? (adm.share.deck_ids || []).includes(resId) : adm.share.board_id === resId;
   if (ok && adm.guest) rest("xlide_share_events", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ share_id: adm.share.id, guest_id: adm.guest.id, kind: "edit", area: kind === "deck" ? "deck" : "board", ref: resId }]) }).catch(() => {});
   return ok;
@@ -333,6 +344,7 @@ const shareProps = {
   allow_download: { type: "boolean", description: "O cliente pode baixar o PDF dos decks (na língua escolhida) e compartilhar o link pelo celular." },
   landscape_only: { type: "boolean", description: "Só na horizontal: o cliente vê os slides como foram feitos (página 16:9 do desktop, nunca o layout de celular). No celular em pé aparece um aviso para girar o telefone (com 'ver assim mesmo'). Use quando o deck não tem layout de celular ou quando ele deve ser visto exatamente como produzido." },
   default_lang: { type: "string", enum: ["pt", "en", "nl"], description: "Língua em que a apresentação abre para o cliente (ele ainda pode trocar). Sem ela: a língua do aparelho, se o deck tiver; senão a principal do deck." },
+  access: { type: "string", enum: ["code", "google"], description: "Como o cliente entra: code = só o código (sem conta; para comentar ou perguntar ele entra com o Google na hora) · google = login com Google (e o código, se houver). Padrão: google. Com e-mails na lista, sempre Google." },
   tour: { type: "boolean", description: "Tutorial rápido na primeira vez que o cliente abre (botões e navegação; ele pode pular ou ir passo a passo). Padrão: true." },
 };
 export const SHARE_TOOLS = [
@@ -346,7 +358,7 @@ export const isShareTool = (n) => NAMES.has(n);
 const mins = (ms) => Math.round((ms || 0) / 6000) / 10;
 export async function callShareTool(name, a = {}, origin = "") {
   if (!hasSupabase) throw new Error("Supabase não configurado.");
-  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, client: s.client || null, cover: `${origin}/api/x/sharecover?id=${s.id}`, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, insights: `${origin}/shares/${s.id}` };
+  const out = (s) => s && { id: s.id, link: linkOf(origin, s), code: s.code || null, title: s.title, client: s.client || null, cover: `${origin}/api/x/sharecover?id=${s.id}`, state: shareState(s), permission: s.permission, expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids, show: { deck: s.show_deck, map: s.show_map, mood: s.show_mood }, emails: s.emails, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, access: s.access === "code" ? "code" : "google", insights: `${origin}/shares/${s.id}` };
   switch (name) {
     case "share_project": return out(await createShare(a, currentActor()?.id));
     case "list_shares": return (await listShares(a)).map((s) => ({ ...out(s), people: s.people, last_seen: s.last_seen, comments: s.comments }));

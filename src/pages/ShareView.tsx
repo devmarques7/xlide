@@ -28,11 +28,11 @@ import type { TKey } from "@/lib/i18n";
    Tudo que ele faz vai para os insights do dono (/shares/<id>). */
 
 type Perm = "view" | "comment" | "edit";
-interface Meta { id: string; title: string; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; code_len?: number; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
+interface Meta { id: string; title: string; access?: "code" | "google"; client?: string | null; cover_image?: string | null; cover_mode?: string | null; state: string; needs_code: boolean; code_len?: number; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; expires_at: string | null; restricted: boolean }
 interface Comment { id: string; author_name: string | null; author_email: string | null; area: string | null; ref: string | null; label: string | null; body: string; created_at: string; resolved_at: string | null }
 interface Opened {
-  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: Locale | null; tour?: boolean; expires_at: string | null; board_id: string | null; deck_ids: string[] };
-  me: { email: string; name: string | null; guest_id: string | null; team: boolean };
+  share: { id: string; title: string; permission: Perm; show_deck: boolean; show_map: boolean; show_mood: boolean; allow_reshare: boolean; allow_download?: boolean; landscape_only?: boolean; default_lang?: Locale | null; tour?: boolean; access?: "code" | "google"; expires_at: string | null; board_id: string | null; deck_ids: string[] };
+  me: { email: string | null; name: string | null; guest_id: string | null; team: boolean; anon?: boolean };
   reshare_link: string | null;
   decks: Presentation[];
   board: Board | null;
@@ -45,9 +45,18 @@ const ss = {
   set: (k: string, v: string | null) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch { /* sem storage */ } },
 };
 
+/** Id do aparelho para quem entra só com o código (sem conta): o dono vê as visitas como "Visitante". */
+export function visitorId() {
+  try {
+    let v = localStorage.getItem("xlide.share.visitor");
+    if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(""); localStorage.setItem("xlide.share.visitor", v); }
+    return v;
+  } catch { return ""; }
+}
+
 async function call(body: Record<string, unknown>) {
   const token = accessToken();
-  const r = await fetch("/api/x/share", { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  const r = await fetch("/api/x/share", { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ visitor: visitorId(), ...body }) });
   const j = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data: j };
 }
@@ -107,7 +116,8 @@ export default function ShareView() {
   // com sessão (e o código, se pedir), abre sozinho
   const tried = useRef(false);
   useEffect(() => {
-    if (!session || !meta || meta === "missing" || meta.state !== "active" || tried.current) return;
+    if (!meta || meta === "missing" || meta.state !== "active" || tried.current) return;
+    if (!session && !(meta.access === "code" && !meta.restricted)) return;
     if (meta.needs_code && (!code || !codeOk)) return;
     tried.current = true;
     void open();
@@ -172,7 +182,7 @@ export default function ShareView() {
                 {until && <> · {t("share.until", { date: until })}</>}
               </p>
             </div>
-            {m.needs_code && (
+            {m.needs_code && m.access !== "code" && (
               <p style={mono} className="mt-8 flex items-center gap-3 text-muted-foreground">
                 <span className={cn(!codeOk && "text-foreground")}>01 · {t("share.stepCode")}</span>
                 <span aria-hidden className="h-px w-6 bg-border" />
@@ -193,7 +203,7 @@ export default function ShareView() {
                   {codeErr ? t("share.codeWrong") : checking ? <Loader2 className="size-3.5 animate-spin" /> : t("share.codeHint")}
                 </p>
               </div>
-            ) : session ? (
+            ) : session || (m.access === "code" && !m.restricted) ? (
               <Button className="mt-6 h-11 w-full" disabled={busy} onClick={() => void open()}>
                 {busy ? <Loader2 className="animate-spin" /> : null} {t("share.kicker")} →
               </Button>
@@ -484,7 +494,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
   }, [immersive]);
   const focus = useRef<{ area: string; ref: string; label: string } | null>(null);
 
-  const tracker = useMemo(() => new ShareTracker(s.id, () => ({ token: accessToken(), code: code || undefined })), [s.id, code]);
+  const tracker = useMemo(() => new ShareTracker(s.id, () => ({ token: accessToken(), code: code || undefined, visitor: data.me.anon ? visitorId() : undefined })), [s.id, code]);
   useEffect(() => {
     tracker.start();
     return () => tracker.stop();
@@ -589,7 +599,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-56">
-            <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{data.me.email}</DropdownMenuLabel>
+            <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{data.me.email ?? t("share.visitor")}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {perm === "edit" && tab === "deck" && full && (
               <DropdownMenuItem className="h-11" onSelect={() => { tracker.mark("edit_open", "deck", tx(full.title, lang, full.defaultLanguage)); tracker.flush(); navigate(`/p/${full.id}`); }}>
@@ -648,7 +658,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
               <Share2 /> <span className="hidden sm:inline">{t("share.reshare")}</span>
             </Button>
           )}
-          <Button variant="ghost" size="icon" className="size-9" title={`${data.me.email} · ${t("share.signOut")}`} onClick={async () => { tracker.stop(); setShareCtx(null); await signOut(); onLeave(); }}>
+          <Button variant="ghost" size="icon" className="size-9" title={`${data.me.email ?? t("share.visitor")} · ${t("share.signOut")}`} onClick={async () => { tracker.stop(); setShareCtx(null); await signOut(); onLeave(); }}>
             <LogOut />
           </Button>
         </div>
@@ -690,6 +700,7 @@ function Shared({ data, code, onLeave }: { data: Opened; code: string; onLeave: 
           <CommentsPanel
             shareId={s.id}
             code={code}
+            anon={!!data.me.anon}
             comments={comments}
             target={target}
             onAdd={(c) => setComments((x) => [...x, c])}
@@ -1078,8 +1089,8 @@ function DeckScroll({ deck, full, decks, deckIx, setDeckIx, lang, landscape, imm
   );
 }
 
-function CommentsPanel({ shareId, code, comments, target, onAdd, onClose }: {
-  shareId: string; code: string; comments: Comment[]; target: () => { area: string; ref: string; label: string }; onAdd: (c: Comment) => void; onClose: () => void;
+function CommentsPanel({ shareId, code, anon, comments, target, onAdd, onClose }: {
+  shareId: string; code: string; anon: boolean; comments: Comment[]; target: () => { area: string; ref: string; label: string }; onAdd: (c: Comment) => void; onClose: () => void;
 }) {
   const { t } = usePrefs();
   const [body, setBody] = useState("");
@@ -1095,9 +1106,17 @@ function CommentsPanel({ shareId, code, comments, target, onAdd, onClose }: {
     setBusy(true);
     const r = await call({ op: "comment", id: shareId, code, body: text, area: about?.area ?? tg.area, ref: about?.ref ?? null, label: about?.label ?? null });
     setBusy(false);
-    if (!r.ok) return toast.error(t("share.error"));
+    if (!r.ok) return r.data.error === "login" ? void googleToComment() : toast.error(t("share.error"));
     onAdd(r.data as Comment);
     setBody("");
+  };
+  // entrou só com o código: para comentar ou perguntar, entra com o Google (volta para o mesmo link, já aberto)
+  const googleToComment = async () => {
+    setBusy(true);
+    try { sessionStorage.setItem(`xlide.share.code.${shareId}`, code || ""); } catch { /* sem storage */ }
+    const r = await call({ op: "intent", id: shareId, code });
+    if (!r.ok) { setBusy(false); return toast.error(t("share.error")); }
+    signInWithGoogle(`/c/${shareId}`).catch(() => { setBusy(false); toast.error(t("share.error")); });
   };
   return (
     <aside data-share-chrome className="absolute inset-0 z-40 flex w-full flex-col border-l border-border bg-background sm:static sm:z-auto sm:w-[360px]">
@@ -1125,10 +1144,19 @@ function CommentsPanel({ shareId, code, comments, target, onAdd, onClose }: {
             </button>
           )}
         </div>
+        {anon ? (
+          <>
+            <p className="text-sm">{t("share.commentLogin")}</p>
+            <Button className="mt-3 h-11 w-full" disabled={busy} onClick={() => void googleToComment()}>
+              {busy ? <Loader2 className="animate-spin" /> : <GoogleMark />} {t("share.google")}
+            </Button>
+          </>
+        ) : (<>
         <Textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder={t("share.commentPh")} rows={3} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(); }} />
         <Button className="mt-2 w-full" disabled={busy || !body.trim()} onClick={() => void send()}>
           {busy && <Loader2 className="animate-spin" />} {t("share.send")}
         </Button>
+        </>)}
       </div>
     </aside>
   );
