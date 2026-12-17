@@ -525,7 +525,7 @@
 .xs-yt iframe { transform: translate(-50%, -50%) scale(1.2); animation: fade-in 1s ease 3s both; }
 /* Over a shared BackdropLayer (presenting, Play mode) the slide shows only its words. */
 .xs-over .xs[data-layout="lyrics"], .xs-over .xs-lyrics { background: transparent; }
-.xs-over .xs-lyrics > .xs-wash, .xs-over .xs-lyrics > .xs-wash-media, .xs-over .xs-lyrics > .xs-ly-grain { display: none; }
+.xs-over .xs-lyrics > .xs-wash, .xs-over .xs-lyrics > .xs-wash-media, .xs-over .xs-lyrics > .xs-ly-fx, .xs-over .xs-lyrics > .xs-ly-grain { display: none; }
 .xs-ly-grain {
   position: absolute; inset: 0; opacity: 0.14; mix-blend-mode: overlay; pointer-events: none;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");

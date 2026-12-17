@@ -170,7 +170,7 @@ export function Lyrics({ s, T }: { s: Slide; T: (v: LText | undefined) => string
       style={{ "--ly-font": font.family, "--ly-ink": ink, "--ly-trans": music?.transInk } as CSSProperties}
     >
       {fxFilter(s.fx) ? (
-        <div className="absolute inset-0" style={fxFilter(s.fx)}>
+        <div className="xs-ly-fx absolute inset-0" style={fxFilter(s.fx)}>
           <Backdrop bg={s.bg} />
         </div>
       ) : (
