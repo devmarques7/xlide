@@ -8,6 +8,55 @@ const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const supabase = url && anon ? createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" } }) : null;
 export const supabaseEnabled = !!supabase;
 
+/* ───── sessão resistente ─────
+   Duas abas (ou o app e as telas /v2) renovam o mesmo refresh token ao mesmo tempo; uma ganha e a outra
+   recebe erro 500, e o supabase-js apaga a sessão de TODAS as abas (a pessoa cai no login sem ter saído).
+   Guardamos uma cópia da última sessão boa e, se ela sumir sem a pessoa ter clicado em Sair, renovamos com a cópia. */
+const BACKUP_KEY = "xlide.auth.backup";
+type Backup = { refresh_token: string; at: number };
+function saveBackup(s: Session | null) {
+  if (!s?.refresh_token) return;
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ refresh_token: s.refresh_token, at: Date.now() } satisfies Backup)); } catch { /* sem storage */ }
+}
+function readBackup(): Backup | null {
+  try {
+    const b = JSON.parse(localStorage.getItem(BACKUP_KEY) ?? "null") as Backup | null;
+    return b?.refresh_token && Date.now() - b.at < 30 * 864e5 ? b : null;
+  } catch {
+    return null;
+  }
+}
+export function clearBackup() {
+  try { localStorage.removeItem(BACKUP_KEY); } catch { /* sem storage */ }
+}
+let recovering: Promise<boolean> | null = null;
+/** Tenta voltar à sessão pela cópia (só quando a pessoa não saiu de propósito). */
+export function recoverSession(): Promise<boolean> {
+  if (!supabase) return Promise.resolve(false);
+  const b = readBackup();
+  if (!b) return Promise.resolve(false);
+  recovering ??= supabase.auth
+    .refreshSession({ refresh_token: b.refresh_token })
+    .then(({ data, error }) => {
+      if (data.session) return true;
+      // token recusado de vez (revogado/expirado): não insiste
+      if (error && !/fetch|network|5\d\d|context canceled/i.test(`${error.status ?? ""} ${error.message}`)) clearBackup();
+      return false;
+    })
+    .catch(() => false)
+    .finally(() => { recovering = null; });
+  return recovering;
+}
+if (supabase) {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (session) saveBackup(session);
+    // fora do callback: chamar o auth dentro dele trava o lock do supabase-js
+    else if (event === "SIGNED_OUT") setTimeout(() => void recoverSession(), 400);
+  });
+  // abriu sem sessão (outra aba apagou no meio de uma renovação): volta pela cópia, se houver
+  setTimeout(() => { if (!hasStoredSession()) void recoverSession(); }, 0);
+}
+
 function storedSession(): (Partial<Session> & { expires_at?: number }) | null {
   if (!url) return null;
   try {
@@ -105,12 +154,15 @@ export async function inviteInfo(token: string): Promise<InviteInfo | null> {
 /** Depois de entrar: a pessoa é da equipe? Se não for, tenta o convite pendente do e-mail dela. */
 export async function ensureMember(token: string | null = pendingInvite()): Promise<boolean> {
   if (!supabase) return true;
-  const { data: u } = await supabase.auth.getUser();
-  if (!u.user) return false;
-  const { data } = await supabase.from("profiles").select("id").eq("id", u.user.id).maybeSingle();
+  // getSession (local) e não getUser: um token vencendo no meio da renovação não pode virar "fora da equipe".
+  const { data: s } = await supabase.auth.getSession();
+  const uid = s.session?.user.id;
+  if (!uid) return false;
+  const { data, error } = await supabase.from("profiles").select("id").eq("id", uid).maybeSingle();
   if (data) return true;
-  const { data: ok } = await supabase.rpc("xlide_join", { tok: token ?? null });
-  return !!ok;
+  if (error) return true; // erro de rede/token: não expulsa; a API recusa de qualquer jeito se não for da equipe
+  const { data: ok, error: e2 } = await supabase.rpc("xlide_join", { tok: token ?? null });
+  return !!ok || !!e2;
 }
 
 /** A chave do MCP da pessoa (criada ao entrar pelo convite). */
@@ -144,13 +196,15 @@ export async function signInWithEmail(email: string, from = "/") {
   if (error) throw error;
 }
 
+/** Sair só NESTE navegador (scope local): não derruba a mesma conta nos outros aparelhos e abas de outros navegadores. */
 export async function signOut() {
+  clearBackup();
   try {
     localStorage.removeItem("xlide.role");
   } catch {
     /* sem storage */
   }
-  await supabase?.auth.signOut();
+  await supabase?.auth.signOut({ scope: "local" });
 }
 
 /* Papel de quem entrou (profiles.role). Fica em cache para o menu já abrir certo; atualiza em segundo plano. */

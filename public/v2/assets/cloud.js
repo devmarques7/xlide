@@ -28,7 +28,10 @@
   const signed = !!(sess && sess.access_token);
   if (!signed && !PUBLIC) {
     document.documentElement.style.visibility = "hidden";
-    location.replace("/login?from=" + encodeURIComponent(location.pathname + location.search + location.hash));
+    // volta do Google/e-mail com ?code=: o /login (app) é quem troca o código pela sessão — não pode se perder no from
+    if (/[?&](code|error|error_description|token_hash)=/.test(location.search)) {
+      location.replace("/login" + location.search + "&from=" + encodeURIComponent(location.pathname) + location.hash);
+    } else location.replace("/login?from=" + encodeURIComponent(location.pathname + location.search + location.hash));
     window.XCLOUD = { on: true, leaving: true };
     return;
   }
@@ -37,6 +40,24 @@
   if (/\/v2\/(index\.html|entrar\.html)?$/.test(location.pathname)) { location.replace("inicio.html" + location.search); window.XCLOUD = { on: true, leaving: true }; return; }
 
   const sb = window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: TOKEN, detectSessionInUrl: false } });
+
+  /* sessão resistente (igual ao app, src/lib/supabase.ts): duas abas renovando juntas faziam uma apagar a sessão
+     de todas. Guardamos o último refresh token bom e, se a sessão sumir sem clicar em Sair, voltamos com ele. */
+  const BACKUP = "xlide.auth.backup";
+  const backup = () => { const b = get(BACKUP); return b && b.refresh_token && Date.now() - b.at < 30 * 864e5 ? b : null; };
+  let recovering = null;
+  const recover = () => {
+    const b = backup();
+    if (!b) return Promise.resolve(false);
+    recovering = recovering || sb.auth.refreshSession({ refresh_token: b.refresh_token })
+      .then(({ data, error }) => { if (!data.session && error && !/fetch|network|5\d\d|context canceled/i.test((error.status || "") + " " + error.message)) rawRemove.call(LS, BACKUP); return !!data.session; })
+      .catch(() => false).finally(() => { recovering = null; });
+    return recovering;
+  };
+  sb.auth.onAuthStateChange((ev, session) => {
+    if (session && session.refresh_token) put(BACKUP, { refresh_token: session.refresh_token, at: Date.now() });
+    else if (ev === "SIGNED_OUT") setTimeout(() => { recover(); }, 400);
+  });
 
   /* relógio do servidor: todos os aparelhos contam o culto pelo mesmo relógio */
   let skew = Number(sessionStorage.getItem("xlide.v2.skew")) || 0;
@@ -414,7 +435,8 @@
   async function boot() {
     try {
       if (!PUBLIC) {
-        const { data } = await sb.auth.getSession();
+        let { data } = await sb.auth.getSession();
+        if (!data.session && (await recover())) data = (await sb.auth.getSession()).data;
         if (!data.session) { location.replace("/login?from=" + encodeURIComponent(location.pathname + location.search)); return; }
         // sistema fechado: logado sem perfil (sem convite aceito) volta para o login, que explica
         const me = await sb.from("profiles").select("id,role").eq("id", data.session.user.id).maybeSingle();
@@ -467,7 +489,7 @@
       return s;
     },
     async token() { const { data } = await sb.auth.getSession(); return data.session && data.session.access_token; },
-    async signOut() { await sb.auth.signOut(); ["xlide.v2.cloud", "xlide.v2.me"].forEach((k) => rawRemove.call(LS, k)); location.href = "/login"; },
+    async signOut() { rawRemove.call(LS, BACKUP); await sb.auth.signOut({ scope: "local" }); ["xlide.v2.cloud", "xlide.v2.me"].forEach((k) => rawRemove.call(LS, k)); location.href = "/login"; },
   };
   boot();
 })();

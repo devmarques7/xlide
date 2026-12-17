@@ -3,7 +3,7 @@ import { FirstIntro } from "@/components/first-intro";
 import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster } from "@/components/ui/sonner";
 import { isUnlocked } from "@/lib/auth";
-import { ensureMember, shareAllows, supabaseEnabled } from "@/lib/supabase";
+import { ensureMember, shareAllows, supabase, supabaseEnabled } from "@/lib/supabase";
 import { PrefsProvider } from "@/lib/prefs";
 import { syncBoards } from "@/lib/boards";
 import { syncFromServer } from "@/lib/store";
@@ -32,7 +32,16 @@ import Shares, { ShareInsights } from "@/pages/Shares";
 /** O XLIDE abre na Visão geral (/v2/inicio.html). Sem o Supabase (modo local), "/" segue sendo o painel de slides. */
 function Home() {
   useEffect(() => {
-    if (supabaseEnabled) location.replace("/v2/inicio.html" + location.search);
+    if (!supabaseEnabled) return;
+    const q = location.search + location.hash;
+    // Volta do Google/e-mail caiu na raiz (Site URL): o cliente está trocando o ?code= pela sessão agora.
+    // Sair antes disso cancelava a troca e a pessoa ficava presa no login.
+    if (/[?&#](error|error_description)=/.test(q)) return void location.replace("/login" + location.search + location.hash);
+    if (/[?&#](code|access_token|token_hash)=/.test(q)) {
+      void supabase!.auth.getSession().then(() => location.replace("/v2/inicio.html"));
+      return;
+    }
+    location.replace("/v2/inicio.html" + location.search);
   }, []);
   return supabaseEnabled ? null : <Dashboard />;
 }
