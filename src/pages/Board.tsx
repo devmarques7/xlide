@@ -1,5 +1,5 @@
 import {
-  ArrowDownToLine, ArrowLeft, BookmarkCheck, Pause, PlayCircle, ArrowRight, ArrowRightToLine, Cable, ChevronLeft, Columns3, Presentation as DeckIcon, Shapes, ChevronsDownUp, ChevronsUpDown, Eye, Focus, ListPlus, Minus, Hand, Languages, Loader2, Maximize, MousePointer2, Network, PanelRight, Plus, Radio, Share2, Sparkles, Spline, Workflow,
+  ArrowDownToLine, Pin, ArrowLeft, BookmarkCheck, Pause, PlayCircle, ArrowRight, ArrowRightToLine, Cable, ChevronLeft, Columns3, Presentation as DeckIcon, Shapes, ChevronsDownUp, ChevronsUpDown, Eye, Focus, ListPlus, Minus, Hand, Languages, Loader2, Maximize, MousePointer2, Network, PanelRight, Plus, Radio, Share2, Sparkles, Spline, Workflow,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -26,6 +26,7 @@ import { ReelPlayer } from "./board/reel-player";
 import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
 import { Moodboard, type View as MoodViewState } from "./board/moodboard";
 import { ProfilesDock } from "./board/profiles-dock";
+import { ReviewPanel, resolvePoint, reviewPoints } from "./board/review-panel";
 import { SessionsBar } from "./board/sessions-bar";
 import { Inspector, MapPalette, NodeDetail, Overview } from "./board/side-panel";
 import { setAutoplay, useAutoplay, VideoTile } from "./board/inline-video";
@@ -189,6 +190,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   const [editingNode, setEditingNode] = useState<string | null>(null);
   /** A clicked highlight: the word and the cards it lights up. */
   const [wordHits, setWordHits] = useState<{ word: string; ids: Set<string> } | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const autoplay = useAutoplay();
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
   const sizesRef = useRef(sizes);
@@ -495,6 +497,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     const el = stage.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // Painéis com rolagem própria (perfis, lista "Para analisar") rolam em vez de mover o mapa.
+      const own = (e.target as HTMLElement | null)?.closest?.("[data-own-scroll]") as HTMLElement | null;
+      if (own && !(e.ctrlKey || e.metaKey) && own.scrollHeight > own.clientHeight) return;
       e.preventDefault();
       unfollowRef.current();
       if (e.ctrlKey || e.metaKey) {
@@ -1141,8 +1146,37 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
         <SessionsBar boardId={original.id} accent={accent} />
         </div>
 
+        {reviewOpen && (
+          <ReviewPanel
+            points={reviewPoints(board)}
+            canEdit={owner}
+            onClose={() => setReviewOpen(false)}
+            onGo={(id) => {
+              if (mode !== "map") setMode("map");
+              setTimeout(() => goTo(id), mode !== "map" ? 120 : 0);
+            }}
+            onResolve={(p) => commit((b) => resolvePoint(b, p))}
+          />
+        )}
+
         {/* Top-right: view + connect */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5 sm:top-4 sm:right-4">
+          {!embed && (() => {
+            const n = reviewPoints(board).length;
+            return (
+              <button
+                type="button"
+                onClick={() => setReviewOpen((o) => !o)}
+                className={cn("label-xs flex h-9 items-center gap-1.5 border border-border bg-card/90 px-2.5 backdrop-blur", reviewOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+                title={t("board.review.title")}
+                aria-expanded={reviewOpen}
+              >
+                <Pin className="size-3.5" style={n ? { color: "#F5A524" } : undefined} />
+                <span className="hidden md:inline">{t("board.review.short")}</span>
+                {n > 0 && <span className="bg-foreground px-1 text-[10px] text-background">{n}</span>}
+              </button>
+            );
+          })()}
           <div className={cn("flex border border-border bg-card/90 p-0.5 backdrop-blur", embed && embed.modes.length < 2 && "hidden")}>
             {(embed ? embed.modes : (["map", "mood", "kanban", "deck"] as const)).map((m) => (
               <button

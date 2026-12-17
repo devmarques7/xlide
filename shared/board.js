@@ -327,6 +327,8 @@ export function cleanNode(raw, fallbackId) {
   const w = num(raw?.w), h = num(raw?.h);
   if (w !== undefined) n.w = Math.max(140, Math.min(1200, Math.round(w)));
   if (h !== undefined) n.h = Math.max(60, Math.min(2000, Math.round(h)));
+  // Card fixado "para analisar depois" (trechos usam ??texto?? no próprio texto).
+  if (raw?.review === true) n.review = true;
   return n;
 }
 
@@ -616,6 +618,7 @@ const NODE_SCHEMA = {
     items: { type: "array", items: { type: "object", properties: { text: { type: "string" }, done: { type: "boolean" } }, required: ["text"] } },
     value: { type: "string", description: "Metric value, e.g. '3.2%' or '12k'." },
     progress: { type: "number", description: "0–100, shown on stage cards." },
+    review: { type: "boolean", description: "Pin the card to the board's \"To review\" list (false removes it). Mark a passage to review inside text with ??passage??." },
     by: { type: "string", description: "Owner name; shows initials beside the card." },
     x: { type: "number" },
     y: { type: "number" },

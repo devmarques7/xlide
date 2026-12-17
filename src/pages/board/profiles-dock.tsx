@@ -82,7 +82,7 @@ export function ProfilesDock({ board, onGo, onAddToMood }: { board: Board; onGo:
           <span className="label-xs text-[10px]">{profiles.length}</span>
         </button>
         {!collapsed && (
-          <>
+          <div data-own-scroll className="xl-scroll-y flex max-h-[min(60dvh,560px)] flex-col items-center gap-2 overflow-x-hidden overflow-y-auto overscroll-contain px-1 pt-0.5 pb-1.5">
             {profiles.map((p) => (
               <button
                 key={p.user}
@@ -108,7 +108,7 @@ export function ProfilesDock({ board, onGo, onAddToMood }: { board: Board; onGo:
                 ?
               </button>
             )}
-          </>
+          </div>
         )}
         <button type="button" onClick={() => setCollapsed((c) => !c)} className="grid size-6 place-items-center text-muted-foreground hover:text-foreground" aria-hidden tabIndex={-1}>
           {collapsed ? <ChevronRight className="size-3.5" /> : <ChevronLeft className="size-3.5" />}

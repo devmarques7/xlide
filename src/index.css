@@ -173,6 +173,7 @@
   .xs-range::-moz-range-thumb { width: 10px; height: 10px; border-radius: 9999px; border: 1.5px solid var(--foreground); background: var(--background); }
   .xs-range:focus-visible { outline: none; }
   .xs-range:focus-visible::-webkit-slider-thumb { background: var(--foreground); }
+  .xl-scroll-y { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--foreground) 25%, transparent) transparent; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }

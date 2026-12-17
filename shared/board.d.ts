@@ -33,6 +33,8 @@ export interface BoardNode {
   /** Width set by stretching the card; h is a minimum height (text always fits). */
   w?: number;
   h?: number;
+  /** Card fixado "para analisar depois" (lista Para analisar do board). Trechos usam ??texto?? no texto. */
+  review?: boolean;
 }
 
 export interface BoardEdge {

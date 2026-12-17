@@ -1,5 +1,6 @@
 import {
   ArrowRight, BarChart3, Check, CheckSquare, File, FileText, Film, Image as ImageIcon, Lightbulb, Link2, PenTool, StickyNote, Target, type LucideIcon,
+  Pin,
 } from "lucide-react";
 import { useRef, type CSSProperties } from "react";
 import { usePrefs } from "@/lib/prefs";
@@ -98,38 +99,58 @@ export function Linkify({ text }: { text: string }) {
   );
 }
 
+/** ==destaque== (liga a outros cards) e ??para analisar?? (trecho guardado para revisar depois). */
+export const MARK_RE = /(==|\?\?)([^\n]{1,200}?)\1/g;
+export const REVIEW_COLOR = "#F5A524";
+
 export function RichText({ text, accent, onWord }: { text: string; accent: string; onWord?: (word: string) => void }) {
-  const parts = text.split(/==([^=\n]{1,80})==/g);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 ? (
-          <mark
-            key={i}
-            role={onWord ? "button" : undefined}
-            tabIndex={onWord ? 0 : undefined}
-            onPointerDown={onWord ? (e) => e.stopPropagation() : undefined}
-            onClick={onWord ? () => onWord(p) : undefined}
-            onKeyDown={onWord ? (e) => e.key === "Enter" && onWord(p) : undefined}
-            className={cn("px-0.5 text-inherit", onWord && "cursor-pointer underline decoration-dotted underline-offset-2 hover:brightness-95")}
-            style={{ background: `color-mix(in srgb, ${accent} 30%, transparent)`, color: "inherit" }}
-          >
-            {p}
-          </mark>
-        ) : (
-          <Linkify key={i} text={p} />
-        ),
-      )}
-    </>
-  );
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(MARK_RE)) {
+    const i = m.index ?? 0;
+    if (i > last) out.push(<Linkify key={`t${i}`} text={text.slice(last, i)} />);
+    const p = m[2]!;
+    if (m[1] === "??") {
+      out.push(
+        <mark
+          key={`r${i}`}
+          data-review
+          title="Para analisar"
+          className="px-0.5 text-inherit underline decoration-dashed decoration-1 underline-offset-[3px]"
+          style={{ background: `color-mix(in srgb, ${REVIEW_COLOR} 22%, transparent)`, color: "inherit", textDecorationColor: REVIEW_COLOR }}
+        >
+          {p}
+        </mark>,
+      );
+    } else {
+      out.push(
+        <mark
+          key={`h${i}`}
+          role={onWord ? "button" : undefined}
+          tabIndex={onWord ? 0 : undefined}
+          onPointerDown={onWord ? (e) => e.stopPropagation() : undefined}
+          onClick={onWord ? () => onWord(p) : undefined}
+          onKeyDown={onWord ? (e) => e.key === "Enter" && onWord(p) : undefined}
+          className={cn("px-0.5 text-inherit", onWord && "cursor-pointer underline decoration-dotted underline-offset-2 hover:brightness-95")}
+          style={{ background: `color-mix(in srgb, ${accent} 30%, transparent)`, color: "inherit" }}
+        >
+          {p}
+        </mark>,
+      );
+    }
+    last = i + m[0].length;
+  }
+  if (last < text.length) out.push(<Linkify key="end" text={text.slice(last)} />);
+  return <>{out}</>;
 }
 
-/** Wraps the selected text of a textarea in ==…== (or removes the marks). */
-export function toggleHighlight(ta: HTMLTextAreaElement) {
+/** Wraps the selected text of a textarea in ==…== / ??…?? (or removes the marks). */
+export function toggleHighlight(ta: HTMLTextAreaElement, mark: "==" | "??" = "==") {
   const { selectionStart: a, selectionEnd: b, value } = ta;
   if (a === b) return null;
   const sel = value.slice(a, b);
-  const wrapped = /^==[\s\S]*==$/.test(sel) ? sel.slice(2, -2) : `==${sel.trim()}==`;
+  const has = sel.length >= 4 && sel.startsWith(mark) && sel.endsWith(mark);
+  const wrapped = has ? sel.slice(2, -2) : `${mark}${sel.trim().replace(/^(==|\?\?)|(==|\?\?)$/g, "")}${mark}`;
   const next = value.slice(0, a) + wrapped + value.slice(b);
   ta.value = next;
   ta.setSelectionRange(a, a + wrapped.length);
@@ -142,7 +163,10 @@ const grow = { fieldSizing: "content" } as CSSProperties;
 export function NodeCard({ node: n, accent, selected, childCount, onPlay, onToggleItem, editing, onEdit, onDone, size, onWord }: CardProps) {
   const rich = (text: string) => <RichText text={text} accent={accent} onWord={onWord} />;
   const titleRef = useRef<HTMLTextAreaElement>(null);
-  const hlLabel = usePrefs().t("board.highlight");
+  const { t } = usePrefs();
+  const hlLabel = t("board.highlight");
+  const reviewLabel = t("board.review.mark");
+  const pinLabel = t("board.review.pin");
   const lastFocus = useRef<HTMLTextAreaElement | null>(null);
   const w = size?.w ?? n.w ?? NODE_W[n.kind];
   const minH = size?.h ?? n.h;
@@ -153,18 +177,18 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
   if (editing && onEdit) {
     const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
     const listPatch = (v: string) => ({ items: v.split("\n").filter((l) => l.trim()).map((l) => (/^\[x\]\s*/i.test(l) ? { text: l.replace(/^\[x\]\s*/i, ""), done: true } : { text: l })) });
-    const highlightFocused = () => {
+    const highlightFocused = (mark: "==" | "??" = "==") => {
       const ta = lastFocus.current;
       if (!ta) return;
-      const next = toggleHighlight(ta);
+      const next = toggleHighlight(ta, mark);
       if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? listPatch(next) : { text: next });
       ta.focus();
     };
     const keys = (e: React.KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "h") {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key.toLowerCase() === "h" || e.key.toLowerCase() === "a")) {
         e.preventDefault();
         const ta = e.target as HTMLTextAreaElement;
-        const next = toggleHighlight(ta);
+        const next = toggleHighlight(ta, e.key.toLowerCase() === "a" ? "??" : "==");
         if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? listPatch(next) : { text: next });
         return;
       }
@@ -214,7 +238,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
           {n.kind === "metric" && (
             <input defaultValue={n.value ?? ""} onChange={(e) => onEdit({ value: e.target.value })} onKeyDown={keys} className="bg-transparent text-3xl font-medium outline-none" />
           )}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               // Keep the textarea's selection: act on mouse down, before focus moves.
@@ -227,6 +251,28 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
             >
               <span className="px-1" style={{ background: `color-mix(in srgb, ${accent} 30%, transparent)` }}>ab</span> {hlLabel}
             </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                highlightFocused("??");
+              }}
+              className="label-xs flex items-center gap-1.5 px-1.5 py-1 hover:bg-accent"
+              title={`${reviewLabel} · ⌘⇧A`}
+            >
+              <span className="px-1 underline decoration-dashed underline-offset-2" style={{ background: `color-mix(in srgb, ${REVIEW_COLOR} 22%, transparent)`, textDecorationColor: REVIEW_COLOR }}>ab</span> {reviewLabel}
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onEdit({ review: n.review ? undefined : true })}
+              className={cn("label-xs flex items-center gap-1 px-1.5 py-1 hover:bg-accent", n.review && "text-foreground")}
+              title={pinLabel}
+              aria-pressed={!!n.review}
+            >
+              <Pin className="size-3" style={n.review ? { color: REVIEW_COLOR, fill: REVIEW_COLOR } : undefined} />
+            </button>
+            <span className="flex-1" />
             <button type="button" onClick={onDone} className="label-xs text-muted-foreground hover:text-foreground">
               ⌘↵ · Esc
             </button>
@@ -236,8 +282,18 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
     );
   }
 
+  const marked = n.review || [n.title, n.text, ...(n.items ?? []).map((i) => i.text)].some((x) => x?.includes("??"));
   return (
     <div style={style} className="relative flex flex-col">
+      {marked && (
+        <span
+          title={t("board.review.title")}
+          className="absolute -top-2.5 -right-2.5 z-10 grid size-6 place-items-center text-black shadow"
+          style={{ background: REVIEW_COLOR }}
+        >
+          <Pin className="size-3" />
+        </span>
+      )}
       {n.by && (
         <span
           title={n.by}

@@ -11,7 +11,7 @@ const MOOD_PAPER = "#f3f2ee";
 const FONT = "Inter";
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const plain = (s) => String(s ?? "").replace(/==([^=\n]+)==/g, "$1");
+const plain = (s) => String(s ?? "").replace(/==([^=\n]+)==/g, "$1").replace(/\?\?([^?\n]+)\?\?/g, "$1");
 
 /** Greedy word wrap with an average glyph width (good enough for a preview). */
 export function wrap(text, width, size, maxLines = 999) {
