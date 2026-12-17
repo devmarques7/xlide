@@ -27,6 +27,7 @@ import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
 import { Moodboard, type View as MoodViewState } from "./board/moodboard";
 import { ProfilesDock } from "./board/profiles-dock";
 import { ReviewPanel, resolvePoint, reviewPoints } from "./board/review-panel";
+import { FindBar, findTerms, matchMood, matchNodes } from "./board/find";
 import { SessionsBar } from "./board/sessions-bar";
 import { Inspector, MapPalette, NodeDetail, Overview } from "./board/side-panel";
 import { setAutoplay, useAutoplay, VideoTile } from "./board/inline-video";
@@ -191,6 +192,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   /** A clicked highlight: the word and the cards it lights up. */
   const [wordHits, setWordHits] = useState<{ word: string; ids: Set<string> } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** ⌘F: busca que filtra o board (null = fechada). */
+  const [findQ, setFindQ] = useState<string | null>(null);
+  const [findIdx, setFindIdx] = useState(0);
   const autoplay = useAutoplay();
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
   const sizesRef = useRef(sizes);
@@ -339,6 +343,38 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
       b.arranged = false;
     });
     setTimeout(() => fitRef.current(), 80);
+  };
+  const findOn = findQ !== null && findTerms(findQ).length > 0;
+  const findMap = useMemo(() => (findOn ? matchNodes(board.nodes, findQ!) : []), [findOn, findQ, board.nodes]);
+  const findMood = useMemo(() => (findOn ? matchMood(board.mood?.items ?? [], board.nodes, findQ!) : []), [findOn, findQ, board.mood, board.nodes]);
+  /** Mapa: o que bate (1), os cards ligados a ele (contexto, meio apagados) e o resto quase some. */
+  const findLevel = useMemo(() => {
+    if (!findOn) return null;
+    const m = new Map<string, number>();
+    for (const id of findMap) {
+      m.set(id, 1);
+      for (const x of [...(parentsOf.get(id) ?? []), ...(kids.get(id) ?? [])]) if (!m.has(x)) m.set(x, 0.42);
+    }
+    return m;
+  }, [findOn, findMap, parentsOf, kids]);
+  const findList = mode === "mood" ? findMood : findMap;
+  const centerMood = (id: string) => {
+    const it = board.mood?.items.find((i) => i.id === id);
+    const el = moodStage.current;
+    if (!it || !el) return;
+    setMoodView((v) => ({ ...v, x: el.clientWidth / 2 - (it.x + it.w / 2) * v.z, y: el.clientHeight / 2 - (it.y + it.h / 2) * v.z }));
+  };
+  const findStep = (dir: 1 | -1) => {
+    if (!findList.length) return;
+    const i = (findIdx + dir + findList.length) % findList.length;
+    setFindIdx(i);
+    const id = findList[i]!;
+    if (mode === "mood") centerMood(id);
+    else goTo(id);
+  };
+  const closeFind = () => {
+    setFindQ(null);
+    setFindIdx(0);
   };
   /** Clicking a highlighted word lights up the card it names (title first, then text) and travels there. */
   const onWord = (word: string, from: string) => {
@@ -723,6 +759,13 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ⌘F / Ctrl+F: busca do board (no lugar da busca do navegador), no mapa e no moodboard
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && (mode === "map" || mode === "mood") && !rootEl.current?.closest("[aria-hidden='true']")) {
+        e.preventDefault();
+        if (findQ === null) setFindQ("");
+        else window.dispatchEvent(new Event("xlide:find-focus"));
+        return;
+      }
       const tag = (document.activeElement?.tagName ?? "").toLowerCase();
       if (tag === "input" || tag === "textarea" || player !== null) return;
       if (rootEl.current?.closest("[aria-hidden='true']")) return; // aba escondida no link do cliente
@@ -731,6 +774,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
         setSelected(null);
         setLinkFrom(null);
         setWordHits(null);
+        closeFind();
       }
       if (e.key === "v") setTool("select");
       if (e.key === "h") setTool("pan");
@@ -897,7 +941,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
       const k = Math.max(40, Math.abs(d[1] - s[1]) / 2) * (down ? 1 : -1);
       path = `M${s[0]},${s[1]} C${s[0]},${s[1] + k} ${d[0]},${d[1] - k} ${d[0]},${d[1]}`;
     }
-    const inLine = wordHits ? wordHits.ids.has(e.from) && wordHits.ids.has(e.to) : line ? line.has(e.from) && line.has(e.to) : null;
+    const inLine = findLevel ? (findLevel.get(e.from) === 1 || findLevel.get(e.to) === 1) && findLevel.has(e.from) && findLevel.has(e.to) : wordHits ? wordHits.ids.has(e.from) && wordHits.ids.has(e.to) : line ? line.has(e.from) && line.has(e.to) : null;
     return [{ e, s, d, path, opacity: inLine === null ? (selected === e.from || selected === e.to ? 0.9 : 0.45) : inLine ? 0.95 : 0.07 }];
   });
 
@@ -980,15 +1024,16 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
                 const p = pos(n);
                 const branches = kids.get(n.id)?.length ?? 0;
                 const shut = collapsed.includes(n.id);
-                const dim = wordHits ? !wordHits.ids.has(n.id) : line !== null && !line.has(n.id);
-                const hit = wordHits?.ids.has(n.id) && wordHits.ids.size > 1;
+                const fl = findLevel ? findLevel.get(n.id) ?? 0.07 : null;
+                const dim = fl === null && (wordHits ? !wordHits.ids.has(n.id) : line !== null && !line.has(n.id));
+                const hit = fl === 1 || (wordHits?.ids.has(n.id) && wordHits.ids.size > 1);
                 return (
                   <div
                     key={n.id}
                     data-node={n.id}
                     ref={measure}
                     className={cn("absolute", tool === "select" && "cursor-grab active:cursor-grabbing", (linkFrom === n.id || hit) && "outline-2 outline-dashed outline-offset-8")}
-                    style={{ left: p.x, top: p.y, zIndex: drag?.id === n.id ? 5 : selected === n.id ? 4 : 1, outlineColor: accent, opacity: dim ? 0.16 : 1, transition: drag?.id === n.id ? "opacity 0.3s" : "opacity 0.3s, left 0.35s ease, top 0.35s ease" }}
+                    style={{ left: p.x, top: p.y, zIndex: drag?.id === n.id ? 5 : selected === n.id ? 4 : 1, outlineColor: accent, opacity: fl !== null ? fl : dim ? 0.16 : 1, transition: drag?.id === n.id ? "opacity 0.3s" : "opacity 0.3s, left 0.35s ease, top 0.35s ease" }}
                     onPointerDown={(e) => onNodeDown(e, n.id)}
                   >
                     <NodeCard
@@ -1067,6 +1112,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
             }
             onUserMove={unfollow}
             mapNodes={original.nodes}
+            match={findOn ? new Set(findMood) : null}
           />
         ) : mode === "deck" ? (
           <BoardDeckView boardId={original.id} boardTitle={original.title} owner={owner} lang={lang} liveDeck={deckFocus} onPick={setDeckFocus} />
@@ -1229,7 +1275,20 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
           </Button>
         </div>
 
-        {wordHits && mode === "map" && (
+        {findQ !== null && (mode === "map" || mode === "mood") && (
+          <FindBar
+            q={findQ}
+            setQ={(q) => {
+              setFindQ(q);
+              setFindIdx(0);
+            }}
+            count={findList.length}
+            index={Math.min(findIdx, Math.max(0, findList.length - 1))}
+            onStep={findStep}
+            onClose={closeFind}
+          />
+        )}
+        {wordHits && mode === "map" && findQ === null && (
           <button
             type="button"
             onClick={() => setWordHits(null)}

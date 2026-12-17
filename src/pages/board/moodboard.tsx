@@ -80,6 +80,8 @@ interface Props {
   onUserMove: () => void;
   /** Mind map cards, so one dragged in from the sidebar becomes a moodboard card. */
   mapNodes: BoardNode[];
+  /** Busca do ⌘F: só estes itens ficam visíveis (null = sem busca). */
+  match?: Set<string> | null;
 }
 
 /** Drag type used by the sidebar palette. */
@@ -97,7 +99,7 @@ export function moodFromNode(n: BoardNode): Partial<MoodItem> & { type: MoodType
   return { type: "note", title: head, text: n.text ?? "", ref, ...(n.kind === "idea" || n.kind === "stage" ? { color: "#e0512b" } : {}) };
 }
 
-export function Moodboard({ items, original, accent, readOnly: viewerOnly, view, setView, stageRef, onChange, onUserMove, mapNodes }: Props) {
+export function Moodboard({ items, original, accent, readOnly: viewerOnly, view, setView, stageRef, onChange, onUserMove, mapNodes, match }: Props) {
   // The owner can switch to a clean view (no tools, no selection) to present.
   const [preview, setPreview] = useState(false);
   const readOnly = viewerOnly || preview;
@@ -692,7 +694,7 @@ export function Moodboard({ items, original, accent, readOnly: viewerOnly, view,
                 key={it.id}
                 data-mood={it.id}
                 className={cn("absolute", GROWS.has(it.type) && "flex flex-col", !readOnly && tool === "select" && !space && "cursor-move", drawing && "pointer-events-none")}
-                style={{ left: b.x, top: b.y, width: b.w, ...(GROWS.has(it.type) ? { minHeight: b.h } : { height: b.h }) }}
+                style={{ left: b.x, top: b.y, width: b.w, ...(GROWS.has(it.type) ? { minHeight: b.h } : { height: b.h }), ...(match ? { opacity: match.has(it.id) ? 1 : 0.07, transition: "opacity 0.25s" } : null) }}
                 onPointerDown={(e) => onItemDown(e, it)}
                 onDoubleClick={() => readOnly && it.type === "video" && setPlayer(videos.findIndex((v) => v.id === it.id))}
               >
