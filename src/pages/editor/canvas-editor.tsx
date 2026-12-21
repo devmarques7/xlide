@@ -770,7 +770,7 @@ export function CanvasEditor({
     }
     // Shift + alça num TEXTO: escala o texto inteiro (caixa e fonte juntas), como escalar no Figma/Canva
     let size: number | undefined;
-    if (e.shiftKey && s.kind === "text" && d.mode !== "move" && s.w > 0 && s.h > 0) {
+    if (e.shiftKey && s.kind === "text" && s.w > 0 && s.h > 0) {
       const f = Math.max(0.05, d.mode === "n" || d.mode === "s" ? h / s.h : w / s.w);
       w = s.w * f;
       h = s.h * f;
