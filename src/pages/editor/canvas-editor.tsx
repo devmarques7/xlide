@@ -768,8 +768,20 @@ export function CanvasEditor({
         if (d.mode.includes("n")) y = s.y + s.h - h;
       }
     }
+    // Shift + alça num TEXTO: escala o texto inteiro (caixa e fonte juntas), como escalar no Figma/Canva
+    let size: number | undefined;
+    if (e.shiftKey && s.kind === "text" && d.mode !== "move" && s.w > 0 && s.h > 0) {
+      const f = Math.max(0.05, d.mode === "n" || d.mode === "s" ? h / s.h : w / s.w);
+      w = s.w * f;
+      h = s.h * f;
+      x = d.mode.includes("w") ? s.x + s.w - w : d.mode === "n" || d.mode === "s" ? s.x + (s.w - w) / 2 : s.x;
+      y = d.mode.includes("n") ? s.y + s.h - h : d.mode === "e" || d.mode === "w" ? s.y + (s.h - h) / 2 : s.y;
+      size = Math.max(4, Math.round((s.size ?? 48) * f));
+      g.v = undefined;
+      g.h = undefined;
+    }
     setGuides(g);
-    setDraft({ ...canvas, els: canvas.els.map((el) => (el.id === d.id ? { ...el, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : el)) });
+    setDraft({ ...canvas, els: canvas.els.map((el) => (el.id === d.id ? { ...el, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h), ...(size ? { size } : {}) } : el)) });
   };
   moveRef.current = moveTo;
   const end = () => {
