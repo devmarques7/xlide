@@ -5,7 +5,58 @@ import { createClient, type Session } from "@supabase/supabase-js";
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
-export const supabase = url && anon ? createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" } }) : null;
+/* ───── storage do login (Safari/iOS) ─────
+   No PKCE o supabase-js grava o "code verifier" no localStorage e sai para o Google na mesma hora. O Safari
+   (iPhone/iPad) às vezes perde essa gravação (navegação para outro site logo depois, proteção anti-rastreio)
+   e, na volta, o supabase-js ignora o ?code= em silêncio: a pessoa fica presa no login. Guardamos o verifier
+   também num cookie do próprio site (10 min), que o Safari não perde. E se o localStorage estiver cheio,
+   abrimos espaço apagando a cópia de dados do v2 (ela é refeita do banco) para a sessão caber. */
+const VERIFIER = /-code-verifier$/;
+const CACHE_KEYS = ["xlide.v2.cloud", "xlide.v2.cloud.public"];
+function cookieGet(k: string): string | null {
+  const name = encodeURIComponent(k) + "=";
+  const c = document.cookie.split("; ").find((x) => x.startsWith(name));
+  return c ? decodeURIComponent(c.slice(name.length)) : null;
+}
+function cookieSet(k: string, v: string | null) {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${encodeURIComponent(k)}=${v === null ? "" : encodeURIComponent(v)}; Path=/; Max-Age=${v === null ? 0 : 600}; SameSite=Lax${secure}`;
+}
+const memory = new Map<string, string>(); // último recurso: storage bloqueado
+const authStorage = {
+  getItem(k: string): string | null {
+    let v: string | null = null;
+    try { v = localStorage.getItem(k); } catch { /* sem storage */ }
+    if (v === null && VERIFIER.test(k)) v = cookieGet(k);
+    return v ?? memory.get(k) ?? null;
+  },
+  setItem(k: string, v: string) {
+    if (VERIFIER.test(k)) cookieSet(k, v);
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      // cheio (o Safari dá só ~5 MB): tira a cópia do v2 e tenta de novo
+      CACHE_KEYS.forEach((c) => { try { localStorage.removeItem(c); } catch { /* */ } });
+      try { localStorage.setItem(k, v); } catch { memory.set(k, v); }
+    }
+  },
+  removeItem(k: string) {
+    if (VERIFIER.test(k)) cookieSet(k, null);
+    memory.delete(k);
+    try { localStorage.removeItem(k); } catch { /* sem storage */ }
+  },
+};
+
+export const supabase = url && anon ? createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce", storage: authStorage } }) : null;
+
+/** Volta do Google/e-mail com ?code= que o supabase-js não trocou (verifier perdido): tenta trocar e explica o erro. */
+export async function finishCodeLogin(code: string): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  if (data.session) return null;
+  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  return error ? error.message : null;
+}
 export const supabaseEnabled = !!supabase;
 
 /* ───── sessão resistente ─────

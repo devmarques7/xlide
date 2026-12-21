@@ -7,7 +7,7 @@ import { FontSizeControl, LanguageMenu, ThemeToggle } from "@/components/prefs-c
 import { unlock } from "@/lib/auth";
 import { usePrefs } from "@/lib/prefs";
 import type { TKey } from "@/lib/i18n";
-import { ensureMember, inviteInfo, isNoInviteError, pendingInvite, rememberInvite, signInWithEmail, signInWithGoogle, signOut, supabase, supabaseEnabled, type InviteInfo } from "@/lib/supabase";
+import { ensureMember, finishCodeLogin, inviteInfo, isNoInviteError, pendingInvite, rememberInvite, signInWithEmail, signInWithGoogle, signOut, supabase, supabaseEnabled, type InviteInfo } from "@/lib/supabase";
 
 export default function Login() {
   const { t } = usePrefs();
@@ -36,6 +36,9 @@ export default function Login() {
   useEffect(() => {
     const desc = params.get("error_description") || params.get("error");
     if (desc) setErr(isNoInviteError(desc) ? t("login.noInvite") : desc);
+    // Safari/iOS: voltou com ?code= mas o supabase-js não trocou pela sessão (verifier perdido) — tenta de novo e explica
+    const code = params.get("code");
+    if (!desc && code) void finishCodeLogin(code).then((m) => { if (m) setErr(/verifier|flow state/i.test(m) ? t("login.codeLost") : m); }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Com sessão: confere se a pessoa é da equipe (ou entra pelo convite) e segue para onde ia.
