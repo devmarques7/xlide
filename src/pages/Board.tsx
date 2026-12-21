@@ -1141,8 +1141,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
         />
 
         {/* Top-left: board name (no link do cliente o nome já está no topo da página) */}
-        <div className={cn(embed && "hidden")}>
-        <div className="absolute top-3 left-3 flex max-w-[calc(100%-15rem)] items-center gap-1 border border-border bg-card/90 p-1 pr-3 backdrop-blur sm:top-4 sm:left-4 sm:max-w-[calc(100%-26rem)] xl:max-w-[calc(100%-36rem)]">
+        {/* Topo: nome do board à esquerda e botões à direita na MESMA linha flex — o nome encolhe (reticências) e nunca fica por baixo dos botões */}
+        <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start gap-2 sm:inset-x-4 sm:top-4">
+        <div className={cn("pointer-events-auto flex min-w-0 shrink items-center gap-1 border border-border bg-card/90 p-1 pr-3 backdrop-blur", embed && "hidden")}>
           {owner && !embed ? (
             <Button asChild variant="ghost" size="icon-sm" aria-label={t("nav.back")}>
               <Link to="/boards">
@@ -1189,24 +1190,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
             )}
           </span>
         </div>
-        <SessionsBar boardId={original.id} accent={accent} />
-        </div>
-
-        {reviewOpen && (
-          <ReviewPanel
-            points={reviewPoints(board)}
-            canEdit={owner}
-            onClose={() => setReviewOpen(false)}
-            onGo={(id) => {
-              if (mode !== "map") setMode("map");
-              setTimeout(() => goTo(id), mode !== "map" ? 120 : 0);
-            }}
-            onResolve={(p) => commit((b) => resolvePoint(b, p))}
-          />
-        )}
 
         {/* Top-right: view + connect */}
-        <div className="absolute top-3 right-3 flex items-center gap-1.5 sm:top-4 sm:right-4">
+        <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
           {!embed && (() => {
             const n = reviewPoints(board).length;
             return (
@@ -1274,6 +1260,24 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
             <PanelRight />
           </Button>
         </div>
+        </div>
+        <div className={cn(embed && "hidden")}>
+        <SessionsBar boardId={original.id} accent={accent} />
+        </div>
+
+        {reviewOpen && (
+          <ReviewPanel
+            points={reviewPoints(board)}
+            canEdit={owner}
+            onClose={() => setReviewOpen(false)}
+            onGo={(id) => {
+              if (mode !== "map") setMode("map");
+              setTimeout(() => goTo(id), mode !== "map" ? 120 : 0);
+            }}
+            onResolve={(p) => commit((b) => resolvePoint(b, p))}
+          />
+        )}
+
 
         {findQ !== null && (mode === "map" || mode === "mood") && (
           <FindBar
