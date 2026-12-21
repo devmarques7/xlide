@@ -14,14 +14,25 @@
   const rawSet = Storage.prototype.setItem;
   const rawRemove = Storage.prototype.removeItem;
   const get = (k) => { try { return JSON.parse(LS.getItem(k)); } catch { return null; } };
-  const put = (k, v) => { try { rawSet.call(LS, k, JSON.stringify(v)); } catch (e) { console.warn("[xcloud] localStorage cheio", k, e); } };
+  const put = (k, v) => { try { rawSet.call(LS, k, JSON.stringify(v)); return true; } catch (e) { console.warn("[xcloud] localStorage cheio", k, e); return false; } };
+  /* A cópia dos dados (xlide.v2.cloud) passa de 4 MB de JSON. O Safari (iPhone/iPad/Mac) conta o localStorage em UTF-16
+     e só aceita ~2,5 M caracteres: a gravação falhava em silêncio, a página recarregava esperando a cópia e
+     ficava para sempre em "Carregando". Se não couber no localStorage, vai para o sessionStorage (cota própria). */
+  const SS = (() => { try { return window.sessionStorage; } catch { return null; } })();
+  const getCache = (k) => get(k) || (() => { try { return SS && JSON.parse(SS.getItem(k)); } catch { return null; } })();
+  const putCache = (k, v) => {
+    const j = JSON.stringify(v);
+    try { rawSet.call(LS, k, j); try { SS && SS.removeItem(k); } catch {} return true; } catch {}
+    try { rawRemove.call(LS, k); } catch {}
+    try { SS.setItem(k, j); return true; } catch (e) { console.warn("[xcloud] a cópia não coube neste navegador", e); return false; }
+  };
 
   if (!ON) { window.XCLOUD = { on: false }; return; }
 
   const REF = new URL(CFG.url).hostname.split(".")[0];
   const TOKEN = `sb-${REF}-auth-token`;
   const CK = PUBLIC ? "xlide.v2.cloud.public" : "xlide.v2.cloud";
-  const cache = get(CK);
+  const cache = getCache(CK);
 
   /* sessão (síncrono): sem login, vai para /login e volta para cá */
   const sess = get(TOKEN);
@@ -339,8 +350,8 @@
   }
 
   /* ---------- carregar do banco ---------- */
-  async function fetchAll() {
-    const q = (t, sel = "*") => sb.from(t).select(sel).then((r) => { if (r.error) throw r.error; return r.data || []; });
+  async function fetchAll(tick) {
+    const q = (t, sel = "*") => sb.from(t).select(sel).then((r) => { if (r.error) throw r.error; tick && tick(t); return r.data || []; });
     const [people, decks, boards, programs, files, kv, runs] = await Promise.all([
       q("profiles"), q("xlide_decks", "id,kind,title,doc,updated_at,owner_id"), q("xlide_boards", "id,title,doc,updated_at,owner_id"),
       q("xlide_programs"), q("xlide_files"), q("xlide_kv"), q("xlide_runs"),
@@ -399,11 +410,61 @@
     b.onclick = () => location.reload();
     (document.body || document.documentElement).append(b);
   }
-  if (!cache) {
-    // primeira vez neste aparelho: segura a página até os dados chegarem
+  /* Primeira vez neste aparelho (ou aba, no Safari): a entrada do app (tela escura, luz correndo pela borda, marca no centro)
+     com uma barra que só anda quando cada etapa de verdade termina — sessão, equipe, cada tabela do banco, montar a cópia. */
+  const BOOT = !cache ? bootScreen() : null;
+  function bootScreen() {
     document.documentElement.style.visibility = "hidden";
-    addEventListener("DOMContentLoaded", () => { const l = document.createElement("div"); l.textContent = "Carregando o XLIDE…"; l.style.cssText = "position:fixed;inset:0;display:grid;place-items:center;font:500 14px system-ui;visibility:visible;background:#f7f6f3;color:#161615;z-index:99999"; document.body.append(l); });
+    const TOTAL = 10; let done = 0;
+    const css = `
+@property --xl-a { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@keyframes xl-spin { to { --xl-a: 360deg; } }
+@keyframes xl-boot-in { from { opacity: 0; transform: scale(.92); filter: blur(6px); } }
+.xl-boot { position: fixed; inset: 0; z-index: 99999; visibility: visible; background: #08090b; color: #f2efe8; font: 500 13px/1.3 var(--font, system-ui, sans-serif); transition: opacity .6s cubic-bezier(.22,1,.36,1), transform .6s cubic-bezier(.22,1,.36,1); }
+.xl-boot.out { opacity: 0; transform: translateY(-16px); }
+.xl-boot .xl-edge { position: absolute; inset: 0; pointer-events: none; --c1: rgb(238 240 243 / .95); --c2: rgb(176 181 188 / .9); --c3: rgb(118 122 128 / .6); animation: xl-spin 2.2s linear infinite; }
+.xl-boot .ring { position: absolute; inset: 0; padding: 22px; background: conic-gradient(from var(--xl-a), transparent 0deg, var(--c1) 55deg, var(--c2) 105deg, transparent 165deg, transparent 195deg, var(--c3) 250deg, var(--c1) 305deg, transparent 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.xl-boot .line { padding: 1.5px; opacity: .95; }
+.xl-boot .bloom { position: absolute; inset: 0; filter: blur(18px); opacity: .55; }
+.xl-boot .mark { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 20px; animation: xl-boot-in 1.4s cubic-bezier(.22,1,.36,1) both .3s; }
+.xl-boot .mark svg { width: 80px; height: 80px; }
+.xl-boot .mark b { font-size: 14px; font-weight: 600; letter-spacing: .42em; padding-left: .42em; }
+.xl-boot .foot { position: absolute; left: 50%; bottom: calc(56px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(320px, 76vw); display: grid; gap: 10px; }
+.xl-boot .bar { height: 2px; background: rgb(242 239 232 / .14); overflow: hidden; }
+.xl-boot .bar i { display: block; height: 100%; width: 0; background: #f2efe8; transition: width .45s cubic-bezier(.22,1,.36,1); }
+.xl-boot .row { display: flex; justify-content: space-between; gap: 12px; font: 400 11px/1.2 var(--mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
+.xl-boot .err { display: none; gap: 10px; justify-items: center; text-align: center; font-size: 13px; }
+.xl-boot.failed .err { display: grid; } .xl-boot.failed .bar, .xl-boot.failed .row { display: none; }
+.xl-boot button { appearance: none; border: 1px solid #f2efe8; background: #f2efe8; color: #08090b; padding: 10px 18px; font: 600 13px/1 var(--font, system-ui); cursor: pointer; border-radius: 0; }
+@media (prefers-reduced-motion: reduce) { .xl-boot .xl-edge, .xl-boot .mark { animation: none; } }`;
+    const arm = "M42.5 15 L57.5 15 L55 50 L57.5 85 L42.5 85 L45 50 Z";
+    const el = document.createElement("div");
+    el.className = "xl-boot"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+    el.innerHTML = `<style>${css}</style>
+<div class="xl-edge"><span class="bloom"><span class="ring"></span></span><span class="ring line"></span></div>
+<div class="mark"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><mask id="xl-boot-m"><g fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round"><path d="${arm}"/><path d="${arm}" transform="rotate(60 50 50)"/><path d="${arm}" transform="rotate(-60 50 50)"/></g><g fill="#000"><polygon points="45,35.5 92,46 92,52"/><polygon points="55,64.5 8,54 8,48"/></g></mask></defs><rect width="100" height="100" fill="currentColor" mask="url(#xl-boot-m)"/></svg><b>XLIDE</b></div>
+<div class="foot"><div class="bar"><i></i></div><div class="row"><span class="step">Conferindo a sessão</span><span class="pct">0%</span></div>
+<div class="err"><span class="msg"></span><button type="button">Tentar de novo</button></div></div>`;
+    document.documentElement.append(el);
+    const $ = (q) => el.querySelector(q);
+    $("button").onclick = () => { try { SS.removeItem("xlide.v2.cloud.first"); } catch {} location.reload(); };
+    const paint = () => { const p = Math.min(100, Math.round((done / TOTAL) * 100)); $(".bar i").style.width = p + "%"; $(".pct").textContent = p + "%"; };
+    return {
+      step(label, n = 1) { done += n; if (label) $(".step").textContent = label; paint(); },
+      label(label) { $(".step").textContent = label; },
+      finish() { done = TOTAL; $(".step").textContent = "Abrindo"; paint(); },
+      fail(msg) { el.classList.add("failed"); $(".msg").textContent = msg; },
+    };
   }
+  /* depois de montar a cópia, recarrega UMA vez para as telas abrirem com ela; nunca em ciclo */
+  function reloadWithCache() {
+    let n = 0; try { n = Number(SS.getItem("xlide.v2.cloud.first")) || 0; SS.setItem("xlide.v2.cloud.first", String(n + 1)); } catch {}
+    if (n >= 2) { BOOT && BOOT.fail("Os dados não abriram neste navegador. Tente de novo; se continuar, abra numa aba nova."); return; }
+    BOOT && BOOT.finish();
+    setTimeout(() => location.reload(), 250);
+  }
+  if (cache) { try { SS && SS.removeItem("xlide.v2.cloud.first"); } catch {} }
 
   /* ---------- Realtime ---------- */
   function subscribe() {
@@ -421,7 +482,7 @@
       });
       const remote = (table, label) => channel.on("postgres_changes", { event: "*", schema: "public", table }, async () => {
         if (dirty.size) return;
-        try { const d = await fetchAll(); const c = buildCache(d); put(CK, c); const ch = applyLists(d); if (ch.length || table !== "xlide_programs") banner(label); } catch {}
+        try { const d = await fetchAll(); const c = buildCache(d); putCache(CK, c); const ch = applyLists(d); if (ch.length || table !== "xlide_programs") banner(label); } catch {}
       });
       remote("xlide_programs", "Programa atualizado por outra pessoa");
       remote("xlide_files", "Arquivos atualizados");
@@ -436,6 +497,7 @@
     try {
       if (!PUBLIC) {
         let { data } = await sb.auth.getSession();
+        BOOT && BOOT.step("Conferindo a equipe");
         if (!data.session && (await recover())) data = (await sb.auth.getSession()).data;
         if (!data.session) { location.replace("/login?from=" + encodeURIComponent(location.pathname + location.search)); return; }
         // sistema fechado: logado sem perfil (sem convite aceito) volta para o login, que explica
@@ -446,31 +508,34 @@
           if (!j.data) { ["xlide.v2.cloud", "xlide.v2.me"].forEach((k) => rawRemove.call(LS, k)); location.replace("/login?from=" + encodeURIComponent(location.pathname + location.search)); return; }
         }
         if (me.data) window.XCLOUD.role = me.data.role;
+        BOOT && BOOT.step("Buscando os dados");
         const t0 = Date.now(); const { data: st } = await sb.rpc("xlide_server_time");
         if (st) { skew = st - (t0 + Date.now()) / 2; sessionStorage.setItem("xlide.v2.skew", String(skew)); }
         for (const k of [...dirty]) await flush(k);
-        const d = await fetchAll();
+        const NAMES = {"profiles": "Pessoas", "xlide_decks": "Decks e músicas", "xlide_boards": "Boards", "xlide_programs": "Programas", "xlide_files": "Arquivos", "xlide_kv": "Ajustes", "xlide_runs": "Culto ao vivo"};
+        const d = await fetchAll((t) => BOOT && BOOT.step(NAMES[t] ? NAMES[t] + " ✓" : ""));
+        BOOT && BOOT.label("Montando a biblioteca");
         const c = buildCache(d);
         const before = JSON.stringify(cache);
-        put(CK, c);
+        const kept = putCache(CK, c);
         rawSet.call(LS, "xlide.v2.me", UID);
         const ch = applyLists(d);
-        if (!cache) { sessionStorage.setItem("xlide.v2.cloud.reloads", "0"); location.reload(); return; }
+        if (!cache) { if (!kept) { BOOT && BOOT.fail("Os dados não couberam neste navegador. Libere espaço ou abra numa aba nova."); return; } sessionStorage.setItem("xlide.v2.cloud.reloads", "0"); reloadWithCache(); return; }
         if (before !== JSON.stringify(c) || ch.length) maybeReload("Dados atualizados");
       } else {
         const c = await publicLoad();
         const before = JSON.stringify(cache);
-        put(CK, c);
-        if (!cache) { location.reload(); return; }
+        putCache(CK, c);
+        if (!cache) { reloadWithCache(); return; }
         if (before !== JSON.stringify(c)) maybeReload("Programa atualizado");
-        setInterval(async () => { try { const n = await publicLoad(); if (JSON.stringify(n.program) !== JSON.stringify((get(CK) || {}).program)) { put(CK, n); location.reload(); } } catch {} }, 20000);
+        setInterval(async () => { try { const n = await publicLoad(); if (JSON.stringify(n.program) !== JSON.stringify((getCache(CK) || {}).program)) { putCache(CK, n); location.reload(); } } catch {} }, 20000);
       }
       subscribe();
       setStatus("ok");
     } catch (e) {
       console.warn("[xcloud] sem conexão com o banco", e && e.message);
       setStatus("offline");
-      if (!cache) { document.documentElement.style.visibility = ""; const l = document.body && document.body.lastElementChild; if (l) l.textContent = "Sem conexão com o banco. Tente de novo."; }
+      if (!cache) BOOT && BOOT.fail("Sem conexão com o banco. Confira a internet e tente de novo.");
     }
   }
   addEventListener("online", () => { [...dirty].forEach((k) => flush(k)); });
@@ -483,8 +548,8 @@
     async refreshSong(id) {
       const { data, error } = await sb.from("xlide_decks").select("id,kind,title,doc,updated_at,owner_id").eq("id", id).maybeSingle();
       if (error || !data) return null;
-      const s = song(data), c = get(CK) || {};
-      c.songs = { ...(c.songs || {}), [id]: s }; put(CK, c);
+      const s = song(data), c = getCache(CK) || {};
+      c.songs = { ...(c.songs || {}), [id]: s }; putCache(CK, c);
       if (window.XL && XL.songs) XL.songs[id] = s;
       return s;
     },
