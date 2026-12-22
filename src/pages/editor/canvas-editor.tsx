@@ -136,6 +136,17 @@ const typingIn = (tg: HTMLElement | null) =>
 /** Cursor no ponto clicado (Chrome/Safari: caretRangeFromPoint; Firefox: caretPositionFromPoint). */
 function caretRangeAt(x: number, y: number, root: HTMLElement): Range | null {
   const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+  // o que estiver por cima do texto (molduras, alças) tira a vez ao ponto: deixa-o transparente ao rato por um instante
+  const over = document.elementsFromPoint(x, y).filter((n) => n instanceof HTMLElement && n !== root && !root.contains(n) && !n.contains(root)).slice(0, 8) as HTMLElement[];
+  const prev = over.map((n) => n.style.pointerEvents);
+  over.forEach((n) => (n.style.pointerEvents = "none"));
+  try {
+    return hit(x, y, root, d);
+  } finally {
+    over.forEach((n, i) => (n.style.pointerEvents = prev[i]));
+  }
+}
+function hit(x: number, y: number, root: HTMLElement, d: Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }): Range | null {
   let r: Range | null = null;
   if (d.caretPositionFromPoint) {
     const p = d.caretPositionFromPoint(x, y);
@@ -1157,8 +1168,15 @@ export function CanvasEditor({
                                 n.focus({ preventScroll: true });
                                 const at = dblAt.current;
                                 dblAt.current = null;
-                                const r = (at && caretRangeAt(at.x, at.y, n)) || document.createRange();
-                                if (!at || !n.contains(r.startContainer)) r.selectNodeContents(n);
+                                // cursor onde foi o duplo clique; se não der para achar o ponto (algo por cima, zoom),
+                                // fica no fim do texto — nunca com tudo selecionado, senão a primeira tecla apagava o texto.
+                                // Só um texto novo ("Texto") entra todo selecionado, para ser substituído.
+                                let r = at ? caretRangeAt(at.x, at.y, n) : null;
+                                if (!r) {
+                                  r = document.createRange();
+                                  r.selectNodeContents(n);
+                                  if (fresh.current !== e.id) r.collapse(false);
+                                }
                                 getSelection()?.removeAllRanges();
                                 getSelection()?.addRange(r);
                               }
