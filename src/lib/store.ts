@@ -158,22 +158,74 @@ export function getPresentation(id: string) {
 /* ───── server mirror (best effort, so phones can load shared decks) ───── */
 
 const pushTimers = new Map<string, ReturnType<typeof setTimeout>>();
-/** Versão do servidor que este navegador viu por último, por deck. Vai em cada gravação: se o servidor
- *  já tiver uma versão mais nova (MCP, outro aparelho, outra pessoa), recusa (409) em vez de apagar o
- *  que foi feito lá, e este navegador passa a usar a versão do servidor. */
+/** Versão do servidor que este navegador viu por último, por deck, e o documento dessa versão (base).
+ *  Cada gravação leva a versão base: se o servidor já tiver outra mais nova (MCP, outro aparelho,
+ *  outra pessoa), responde 409 e este navegador junta as duas por slide — o que foi mudado aqui
+ *  fica, o que foi mudado lá entra — em vez de apagar um dos lados. */
 const serverVersion = new Map<string, number>();
-const seen = (p: Presentation) => serverVersion.set(p.id, Math.max(serverVersion.get(p.id) ?? 0, p.updatedAt));
+const serverBase = new Map<string, Presentation>();
+const inFlight = new Set<string>();
+const pending = new Set<string>();
+const seen = (p: Presentation) => {
+  if ((serverVersion.get(p.id) ?? 0) <= p.updatedAt) {
+    serverVersion.set(p.id, p.updatedAt);
+    serverBase.set(p.id, p);
+  }
+};
+/** Há alterações deste navegador ainda não gravadas no servidor? */
+const unsynced = (id: string) => {
+  const local = cache.find((p) => p.id === id);
+  return pending.has(id) || inFlight.has(id) || pushTimers.has(id) || (!!local && local.updatedAt !== serverVersion.get(id));
+};
 export const DECK_CONFLICT = "xlide:deck-conflict";
+const J = (v: unknown) => JSON.stringify(v ?? null);
+
+/** Junta por slide: base = última versão do servidor que vimos, local = este navegador, remote = servidor agora. */
+function mergeDecks(base: Presentation | undefined, local: Presentation, remote: Presentation): Presentation {
+  const out: Record<string, unknown> = { ...remote };
+  const L = local as unknown as Record<string, unknown>, B = (base ?? {}) as Record<string, unknown>;
+  for (const k of Object.keys(L)) if (k !== "slides" && k !== "updatedAt" && J(L[k]) !== J(B[k])) out[k] = L[k];
+  const bm = new Map((base?.slides ?? []).map((s) => [s.id, s]));
+  const lm = new Map(local.slides.map((s) => [s.id, s]));
+  const rm = new Map(remote.slides.map((s) => [s.id, s]));
+  const changedHere = (id: string) => lm.has(id) && (!bm.has(id) || J(lm.get(id)) !== J(bm.get(id)));
+  const slides = remote.slides
+    .filter((s) => lm.has(s.id) || !bm.has(s.id) || J(s) !== J(bm.get(s.id))) // apagado aqui e não mexido lá: sai
+    .map((s) => (changedHere(s.id) ? lm.get(s.id)! : s));
+  // slides novos aqui (ou mudados aqui e apagados lá): entram depois do vizinho que tinham aqui
+  local.slides.forEach((s, i) => {
+    if (rm.has(s.id) || (bm.has(s.id) && !changedHere(s.id))) return;
+    const prev = local.slides.slice(0, i).reverse().find((x) => slides.some((y) => y.id === x.id));
+    const at = prev ? slides.findIndex((y) => y.id === prev.id) + 1 : 0;
+    slides.splice(at, 0, s);
+  });
+  out.slides = slides;
+  out.updatedAt = Math.max(Date.now(), local.updatedAt, remote.updatedAt) + 1;
+  return out as unknown as Presentation;
+}
+
 function takeServer(r: Presentation) {
+  const local = cache.find((p) => p.id === r.id);
+  const base = serverBase.get(r.id);
   seen(r);
-  write(cache.some((p) => p.id === r.id) ? cache.map((p) => (p.id === r.id ? r : p)) : [r, ...cache]);
+  if (local && local.updatedAt !== base?.updatedAt) {
+    const merged = mergeDecks(base, local, r);
+    write(cache.map((p) => (p.id === r.id ? merged : p)));
+    pushToServer(merged);
+  } else write(cache.some((p) => p.id === r.id) ? cache.map((p) => (p.id === r.id ? r : p)) : [r, ...cache]);
   window.dispatchEvent(new CustomEvent(DECK_CONFLICT, { detail: { id: r.id } }));
 }
+
 function pushToServer(p: Presentation) {
   clearTimeout(pushTimers.get(p.id));
   pushTimers.set(
     p.id,
     setTimeout(async () => {
+      pushTimers.delete(p.id);
+      // uma gravação de cada vez por deck: duas em paralelo faziam a segunda bater na primeira (409)
+      if (inFlight.has(p.id)) return void pending.add(p.id);
+      inFlight.add(p.id);
+      pending.delete(p.id);
       const base = serverVersion.get(p.id);
       const cur = cache.find((x) => x.id === p.id) ?? p;
       try {
@@ -182,13 +234,18 @@ function pushToServer(p: Presentation) {
           headers: { "Content-Type": "application/json", ...(base ? { "X-Base-Version": String(base) } : {}) },
           body: JSON.stringify(cur),
         });
-        if (res.ok) serverVersion.set(p.id, cur.updatedAt);
-        else if (res.status === 409) {
+        if (res.ok) {
+          serverVersion.set(p.id, cur.updatedAt);
+          serverBase.set(p.id, cur);
+        } else if (res.status === 409) {
           const j = await res.json().catch(() => null);
           if (j?.deck?.id === p.id) takeServer(j.deck);
         }
       } catch {
         /* offline */
+      } finally {
+        inFlight.delete(p.id);
+        if (pending.has(p.id)) pushToServer(cache.find((x) => x.id === p.id) ?? p);
       }
     }, 500),
   );
@@ -233,10 +290,19 @@ export async function loadPresentation(id: string): Promise<Presentation | undef
     if (!res.ok) return undefined;
     const r: Presentation = await res.json();
     if (!r || r.id !== id) return undefined;
-    seen(r);
     const local = cache.find((p) => p.id === id);
-    if (!local) write([r, ...cache]);
-    else if (r.updatedAt > local.updatedAt) write(cache.map((p) => (p.id === id ? r : p)));
+    const known = serverVersion.get(id) ?? 0;
+    if (!local) {
+      seen(r);
+      write([r, ...cache]);
+    } else if (r.updatedAt > known && r.updatedAt !== local.updatedAt) {
+      // o servidor mudou desde a última vez: se houver alterações aqui por gravar, junta; senão usa a do servidor
+      if (unsynced(id) && known) takeServer(r);
+      else {
+        seen(r);
+        if (r.updatedAt > local.updatedAt || !unsynced(id)) write(cache.map((p) => (p.id === id ? r : p)));
+      }
+    } else seen(r);
     return r;
   } catch {
     return undefined;
@@ -256,7 +322,10 @@ export async function fetchPresentation(id: string): Promise<Presentation | unde
 /* ───── mutations ───── */
 
 export function savePresentation(p: Presentation) {
-  const next = { ...p, updatedAt: Date.now() };
+  // sempre maior do que a versão anterior e a do servidor: o relógio deste aparelho pode estar atrasado
+  // em relação ao do servidor (MCP), e aí a edição parecia "mais velha" e era trocada pela do servidor
+  const prev = cache.find((x) => x.id === p.id);
+  const next = { ...p, updatedAt: Math.max(Date.now(), (prev?.updatedAt ?? 0) + 1, (serverVersion.get(p.id) ?? 0) + 1) };
   const exists = cache.some((x) => x.id === p.id);
   write(exists ? cache.map((x) => (x.id === p.id ? next : x)) : [next, ...cache]);
   pushToServer(next);

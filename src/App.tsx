@@ -77,7 +77,7 @@ function RequireCode({ children }: { children: ReactNode }) {
 export default function App() {
   useEffect(() => {
     // o servidor tinha uma versão mais nova do deck: este navegador passou a usá-la (não grava por cima)
-    const onConflict = () => toast.info("Este deck foi atualizado noutro lado. Abrimos a versão mais recente.");
+    const onConflict = () => toast.info("Este deck também foi alterado noutro lado. Juntámos as alterações: as tuas ficaram.");
     window.addEventListener(DECK_CONFLICT, onConflict);
     return () => window.removeEventListener(DECK_CONFLICT, onConflict);
   }, []);
