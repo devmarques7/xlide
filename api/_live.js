@@ -71,7 +71,9 @@ const BRAND_GUIDE = "Use o kit em tudo o que criar: fundo e fonte dos slides (sl
 
 /* ── textos multilíngues (LText: string ou { pt, en, nl }) ── */
 const txt = (v, l = "pt") => (v == null ? "" : typeof v === "string" ? v : v[l] ?? Object.values(v).find(Boolean) ?? "");
-const setText = (v, l, text) => (v == null || typeof v === "string" ? (v && l !== "pt" ? { pt: v, [l]: text } : { [l]: text }) : { ...v, [l]: text });
+// text pode vir já por língua ({ pt, en, nl }): junta em vez de aninhar (antes ficava { pt: { pt, en, nl } } e a app quebrava).
+const setText = (v, l, text) => (text && typeof text === "object" ? { ...(v && typeof v === "object" ? v : typeof v === "string" && v ? { pt: v } : {}), ...text } : setTextOne(v, l, text));
+const setTextOne = (v, l, text) => (v == null || typeof v === "string" ? (v && l !== "pt" ? { pt: v, [l]: text } : { [l]: text }) : { ...v, [l]: text });
 const toLText = (v, l) => (v == null ? undefined : typeof v === "string" ? { [l]: v } : v);
 function findSlide(d, ref) {
   const i = typeof ref === "number" || /^\d+$/.test(String(ref)) ? Number(ref) - 1 : d.slides.findIndex((s) => s.id === ref);

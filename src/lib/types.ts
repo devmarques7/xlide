@@ -320,7 +320,10 @@ export const SHIPPED_AT = Date.UTC(2026, 9, 17);
 export function tx(v: LText | undefined, lang: Locale, fallback?: Locale): string {
   if (v == null) return "";
   if (typeof v === "string") return v;
-  return v[lang] ?? (fallback ? v[fallback] : undefined) ?? Object.values(v).find(Boolean) ?? "";
+  const out: unknown = v[lang] ?? (fallback ? v[fallback] : undefined) ?? Object.values(v).find(Boolean) ?? "";
+  // dado estragado ({ pt: { pt, en, nl } }): desce um nível em vez de quebrar a página
+  if (typeof out === "string") return out;
+  return out && typeof out === "object" ? tx(out as LText, lang, fallback) : String(out ?? "");
 }
 
 /** True when the value has its own text for `lang` (not a fallback). */
