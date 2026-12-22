@@ -6,7 +6,8 @@ import { isUnlocked } from "@/lib/auth";
 import { ensureMember, shareAllows, supabase, supabaseEnabled } from "@/lib/supabase";
 import { PrefsProvider } from "@/lib/prefs";
 import { syncBoards } from "@/lib/boards";
-import { syncFromServer } from "@/lib/store";
+import { DECK_CONFLICT, syncFromServer } from "@/lib/store";
+import { toast } from "sonner";
 import { startUpdateCheck } from "@/lib/update-check";
 import { startTracking, trackPage } from "@/lib/track";
 import Audit from "@/pages/Audit";
@@ -74,6 +75,12 @@ function RequireCode({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    // o servidor tinha uma versão mais nova do deck: este navegador passou a usá-la (não grava por cima)
+    const onConflict = () => toast.info("Este deck foi atualizado noutro lado. Abrimos a versão mais recente.");
+    window.addEventListener(DECK_CONFLICT, onConflict);
+    return () => window.removeEventListener(DECK_CONFLICT, onConflict);
+  }, []);
   useEffect(() => {
     startTracking();
     // Num link de deck, o deck pedido vem primeiro: a lista completa (todos os decks e boards, vários MB)

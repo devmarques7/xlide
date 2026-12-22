@@ -21,6 +21,13 @@ export default async function handler(req, res) {
   if (req.method === "PUT") {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
     if (!body || body.id !== id) return res.status(400).json({ error: "invalid" });
+    // Gravação feita a partir de uma cópia velha (o servidor mudou depois: MCP, outro aparelho): recusa e
+    // devolve a versão atual, para o navegador não apagar o que foi feito noutro lado.
+    const base = Number(req.headers["x-base-version"] || 0);
+    if (base) {
+      const cur = hasSupabase ? await deckStore.get(id) : await redis(["GET", key]).then(([v]) => (v ? JSON.parse(v) : null));
+      if (cur && Number(cur.updatedAt || 0) > base) return res.status(409).json({ error: "conflict", deck: cur });
+    }
     if (hasSupabase) await deckStore.put(body, { kind: body.music ? "song" : "deck" });
     else await redis(["SET", key, JSON.stringify(body)], ["SADD", "xlide:ids", id]);
     return res.json({ ok: true });

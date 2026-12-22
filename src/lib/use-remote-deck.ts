@@ -49,6 +49,15 @@ export function useDeckOrFetch(id: string | undefined) {
   useEffect(() => {
     if (!id || missing || isBuiltin(id)) return;
     void loadPresentation(id);
+    // Com a página aberta, vai buscando o que mudou no servidor (MCP, outro aparelho), para a cópia
+    // aberta não ficar velha nem gravar por cima.
+    const t = setInterval(() => document.visibilityState === "visible" && void loadPresentation(id), 15000);
+    const onFocus = () => void loadPresentation(id);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", onFocus);
+    };
   }, [id, missing]);
   return { deck, loading: missing && tried !== id };
 }

@@ -158,16 +158,38 @@ export function getPresentation(id: string) {
 /* ───── server mirror (best effort, so phones can load shared decks) ───── */
 
 const pushTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Versão do servidor que este navegador viu por último, por deck. Vai em cada gravação: se o servidor
+ *  já tiver uma versão mais nova (MCP, outro aparelho, outra pessoa), recusa (409) em vez de apagar o
+ *  que foi feito lá, e este navegador passa a usar a versão do servidor. */
+const serverVersion = new Map<string, number>();
+const seen = (p: Presentation) => serverVersion.set(p.id, Math.max(serverVersion.get(p.id) ?? 0, p.updatedAt));
+export const DECK_CONFLICT = "xlide:deck-conflict";
+function takeServer(r: Presentation) {
+  seen(r);
+  write(cache.some((p) => p.id === r.id) ? cache.map((p) => (p.id === r.id ? r : p)) : [r, ...cache]);
+  window.dispatchEvent(new CustomEvent(DECK_CONFLICT, { detail: { id: r.id } }));
+}
 function pushToServer(p: Presentation) {
   clearTimeout(pushTimers.get(p.id));
   pushTimers.set(
     p.id,
-    setTimeout(() => {
-      apiFetch(`/api/presentations/${p.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(p),
-      }).catch(() => {});
+    setTimeout(async () => {
+      const base = serverVersion.get(p.id);
+      const cur = cache.find((x) => x.id === p.id) ?? p;
+      try {
+        const res = await apiFetch(`/api/presentations/${p.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...(base ? { "X-Base-Version": String(base) } : {}) },
+          body: JSON.stringify(cur),
+        });
+        if (res.ok) serverVersion.set(p.id, cur.updatedAt);
+        else if (res.status === 409) {
+          const j = await res.json().catch(() => null);
+          if (j?.deck?.id === p.id) takeServer(j.deck);
+        }
+      } catch {
+        /* offline */
+      }
     }, 500),
   );
 }
@@ -186,6 +208,7 @@ export async function syncFromServer(attempt = 0): Promise<void> {
     const byId = new Map(cache.map((p) => [p.id, p]));
     let changed = false;
     for (const r of remote) {
+      seen(r);
       const local = byId.get(r.id);
       if (!local || r.updatedAt > local.updatedAt) {
         byId.set(r.id, r);
@@ -210,6 +233,7 @@ export async function loadPresentation(id: string): Promise<Presentation | undef
     if (!res.ok) return undefined;
     const r: Presentation = await res.json();
     if (!r || r.id !== id) return undefined;
+    seen(r);
     const local = cache.find((p) => p.id === id);
     if (!local) write([r, ...cache]);
     else if (r.updatedAt > local.updatedAt) write(cache.map((p) => (p.id === id ? r : p)));
