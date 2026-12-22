@@ -1796,6 +1796,16 @@ export function CanvasEditor({
                       onCommit={settle}
                     />
                     <DockSep />
+                    <DockSlider
+                      label={t("dock.radius")}
+                      value={Math.min(selEls[0].radius ?? 0, Math.max(...selEls.map(maxRadius)))}
+                      min={0}
+                      max={Math.max(...selEls.map(maxRadius))}
+                      step={1}
+                      format={(v) => `${v}px`}
+                      onLive={(v) => liveFn(selIds, (e) => ({ ...e, radius: Math.min(v, maxRadius(e)) || undefined }))}
+                      onCommit={settle}
+                    />
                     <DockPick
                       label={t("dock.radius")}
                       value={selEls.every((e) => radiusPreset(e) === radiusPreset(selEls[0])) ? radiusPreset(selEls[0]) : undefined}
