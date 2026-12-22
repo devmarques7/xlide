@@ -27,7 +27,19 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Aparece enquanto o JavaScript da app descarrega; o React substitui-o ao arrancar. -->
+      <div style="display:grid;place-items:center;min-height:100dvh;font-family:system-ui,sans-serif" role="status" aria-label="Loading">
+        <div style="width:16rem;display:flex;flex-direction:column;align-items:center;gap:1rem">
+          <span style="font-size:.875rem;font-weight:600;letter-spacing:.3em">XLIDE</span>
+          <div style="position:relative;height:3px;width:100%;overflow:hidden;border-radius:9999px;background:rgba(127,127,127,.18)"><i style="position:absolute;inset:0 auto 0 0;width:40%;border-radius:inherit;background:currentColor;animation:xl-boot 1.1s ease-in-out infinite"></i></div>
+        </div>
+      </div>
+      <style>
+        html.dark #root { color: #ecebe6; background: #121211; } #root { color: #161615; }
+        @keyframes xl-boot { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+      </style>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

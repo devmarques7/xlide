@@ -1,3 +1,4 @@
+import { DeckLoading } from "@/components/deck-loading";
 import {
   ChevronLeft, ChevronRight, Maximize, Minimize, Moon, NotebookText, QrCode, Smartphone, Sun, X,
 } from "lucide-react";
@@ -108,7 +109,7 @@ export default function Present() {
     enabled: !remoteOpen && !shareOpen,
   });
 
-  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return <DeckLoading />;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">

@@ -1,3 +1,4 @@
+import { DeckLoading } from "@/components/deck-loading";
 import { ArrowLeft, Download, Loader2, Printer } from "lucide-react";
 import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -86,7 +87,7 @@ export default function Print({ fill = false, site = false }: { fill?: boolean; 
     if (deck) document.title = tx(deck.title, lang, deck.defaultLanguage);
   }, [deck, lang]);
 
-  if (!deck) return site && remote.loading ? null : <p className="p-8 text-muted-foreground">{t("editor.notFound")}</p>;
+  if (!deck) return site && remote.loading ? <DeckLoading /> : <p className="p-8 text-muted-foreground">{t("editor.notFound")}</p>;
 
   return (
     <div className={cn("print-deck", progress && "exporting")} style={{ "--fit": fit } as CSSProperties}>

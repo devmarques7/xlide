@@ -76,12 +76,19 @@ function RequireCode({ children }: { children: ReactNode }) {
 export default function App() {
   useEffect(() => {
     startTracking();
-    syncFromServer();
-    syncBoards();
+    // Num link de deck, o deck pedido vem primeiro: a lista completa (todos os decks e boards, vários MB)
+    // espera uns segundos para não disputar a rede com ele.
+    const deckLink = /^\/(p|present|play|print|view)\//.test(location.pathname);
+    const syncAll = () => {
+      syncFromServer();
+      syncBoards();
+    };
+    const timer = deckLink ? setTimeout(syncAll, 4000) : (syncAll(), undefined);
     startUpdateCheck(() => {
       const l = document.documentElement.lang.slice(0, 2) as Locale;
       return LOCALES.includes(l) ? l : "en";
     });
+    return () => clearTimeout(timer);
   }, []);
   return (
     <PrefsProvider>

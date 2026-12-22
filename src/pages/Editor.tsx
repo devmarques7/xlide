@@ -1,3 +1,4 @@
+import { DeckLoading } from "@/components/deck-loading";
 import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ArrowLeft, BarChart3, Minus, PanelRightClose, X, Braces, Shapes, Asterisk, Sparkles, Fingerprint, ChevronLeft, ChevronRight, Clock, FileText, ImagePlus, Loader2, MonitorSmartphone, Music2, Palette, Play, Plus, Printer, Settings2, Share2 } from "lucide-react";
 import { readParam, writeParam } from "@/lib/url-state";
@@ -64,7 +65,7 @@ export default function Editor() {
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
-  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return <DeckLoading />;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center">

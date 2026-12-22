@@ -45,5 +45,10 @@ export function useDeckOrFetch(id: string | undefined) {
       alive = false;
     };
   }, [missing, id, tried]);
+  // Já há cópia neste navegador: mostra-a logo e confere no servidor se há versão mais nova.
+  useEffect(() => {
+    if (!id || missing || isBuiltin(id)) return;
+    void loadPresentation(id);
+  }, [id, missing]);
   return { deck, loading: missing && tried !== id };
 }

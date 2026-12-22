@@ -76,7 +76,18 @@ function persist() {
   try {
     localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
-    /* quota or disabled storage — keep in memory */
+    // Sem espaço (o navegador dá ~5 MB por site e os decks com imagens passam disso): grava os mais
+    // recentes que couberem. Os outros continuam em memória e no servidor; sem isto nada ficava
+    // gravado e cada visita começava do zero, à espera do servidor.
+    const recent = [...cache].sort((a, b) => b.updatedAt - a.updatedAt);
+    for (let n = Math.floor(recent.length * 0.75); n > 0; n = Math.floor(n * 0.75)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(recent.slice(0, n)));
+        return;
+      } catch {
+        /* ainda não cabe: tenta com menos */
+      }
+    }
   }
 }
 function schedulePersist() {

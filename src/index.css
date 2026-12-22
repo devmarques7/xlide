@@ -275,3 +275,13 @@ html.immersive-ios body {
 .xl-edge-line { padding: 1.5px; opacity: 0.95; }
 .xl-edge-bloom { position: absolute; inset: 0; filter: blur(18px); opacity: 0.55; }
 @media (prefers-reduced-motion: reduce) { .xl-edge { animation: none; } }
+
+/* barra de carregamento indeterminada (decks e arranque da app) */
+.xl-loadbar { position: relative; }
+.xl-loadbar::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 40%;
+  border-radius: inherit; background: currentColor; color: var(--color-foreground, #121211);
+  animation: xl-load 1.1s ease-in-out infinite;
+}
+@keyframes xl-load { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .xl-loadbar::after { animation-duration: 3s; } }

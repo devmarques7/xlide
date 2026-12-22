@@ -1,4 +1,5 @@
-import { Loader2, Maximize, Minimize, Moon, Radio, Sun } from "lucide-react";
+import { DeckLoading } from "@/components/deck-loading";
+import { Maximize, Minimize, Moon, Radio, Sun } from "lucide-react";
 import { shownDeck } from "@/lib/shown";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
@@ -54,7 +55,7 @@ export default function Viewer() {
     return () => clearTimeout(id);
   }, [bar, index]);
 
-  if (loading) return <Loader2 className="mx-auto mt-[40vh] size-6 animate-spin text-muted-foreground" />;
+  if (loading) return <DeckLoading />;
   if (!deck) return <p className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">{t("view.notFound")}</p>;
 
   return (

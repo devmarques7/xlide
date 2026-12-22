@@ -1,3 +1,4 @@
+import { DeckLoading } from "@/components/deck-loading";
 import { useDeckOrFetch } from "@/lib/use-remote-deck";
 import { ChevronLeft, ChevronRight, CircleDot, Maximize, Mic, MicOff, Minimize, Minus, Pause, Play as PlayIcon, Plus, Square, Video, X } from "lucide-react";
 import { shownDeck } from "@/lib/shown";
@@ -36,7 +37,7 @@ export default function Play() {
   useEffect(() => {
     if (!deck && id) restoreBuiltin(id);
   }, [deck, id]);
-  if (!deck && ((id && isBuiltin(id)) || loading)) return null;
+  if (!deck && ((id && isBuiltin(id)) || loading)) return <DeckLoading />;
   if (!deck) {
     return (
       <div className="grid min-h-dvh place-items-center p-6 text-center text-muted-foreground">
