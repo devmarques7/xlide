@@ -102,6 +102,9 @@ export interface CanvasEl {
   /** Fill (box) or background (text, image frame). */
   bg?: string;
   radius?: number;
+  /** Borda (contorno) em px e a sua cor; segue o raio dos cantos. */
+  border?: number;
+  borderColor?: string;
   /** Image frame. */
   src?: string;
   fit?: "cover" | "contain";

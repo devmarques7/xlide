@@ -91,6 +91,7 @@ export function boxStyle(el: CanvasEl): CSSProperties {
     opacity: el.opacity,
     transform: el.rot ? `rotate(${el.rot}deg)` : undefined,
     borderRadius: el.radius,
+    ...(el.border ? { border: `${el.border}px solid ${el.borderColor ?? el.color ?? "#1D1D1F"}`, boxSizing: "border-box" as const } : {}),
     background: el.kind !== "image" ? el.bg : el.bg,
     overflow: el.kind === "text" ? "visible" : "hidden",
   };

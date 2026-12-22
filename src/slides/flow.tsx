@@ -190,7 +190,7 @@ function Item({ n, lang, fallback, frame }: { n: Node; lang: Locale; fallback?: 
     }
     // a loose photo: smaller than the design when the copy needs room, on its own side of the screen
     return (
-      <div data-it="" data-eid={el.id} style={{ position: "relative", aspectRatio: ratio, height: `min(${photoH(el)}, calc(100cqw * ${(el.h / el.w).toFixed(4)}))`, maxWidth: "100%", overflow: "hidden", borderRadius: el.radius, opacity: el.opacity, background: el.bg, ...place(el, frame) }}>
+      <div data-it="" data-eid={el.id} style={{ position: "relative", aspectRatio: ratio, height: `min(${photoH(el)}, calc(100cqw * ${(el.h / el.w).toFixed(4)}))`, maxWidth: "100%", overflow: "hidden", borderRadius: el.radius, ...(el.border ? { border: `${el.border}px solid ${el.borderColor ?? el.color ?? "#1D1D1F"}`, boxSizing: "border-box" } : {}), opacity: el.opacity, background: el.bg, ...place(el, frame) }}>
         <ElBody el={el} lang={lang} fallback={fallback} />
         {tints}
       </div>

@@ -1805,6 +1805,32 @@ export function CanvasEditor({
                   </DockRow>
                 )}
 
+                {(el || multi) && (
+                  <DockRow id="border" label={t("dock.border")}>
+                    <DockSlider
+                      label={t("dock.thickness")}
+                      value={(el ?? selEls[0]).border ?? 0}
+                      min={0}
+                      max={40}
+                      step={1}
+                      format={(v) => `${v}px`}
+                      onLive={(v) => live(el ? el.id : selIds, { border: v || undefined })}
+                      onCommit={settle}
+                    />
+                    <DockPick
+                      label={t("dock.thickness")}
+                      value={(el ?? selEls[0]).border ?? 0}
+                      onPick={(v) => patchSel(() => ({ border: v || undefined }), el ? [el.id] : selIds)}
+                      options={[0, 1, 2, 4, 8, 16].map((n) => ({ v: n, label: n === 0 ? t("cv.none") : String(n) }))}
+                    />
+                    <DockSep />
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-muted-foreground">{t("dock.borderColor")}</span>
+                      {swatches((c) => patchSel(() => ({ borderColor: c || undefined, border: (el ?? selEls[0]).border || 2 }), el ? [el.id] : selIds), (el ?? selEls[0]).borderColor)}
+                    </span>
+                  </DockRow>
+                )}
+
                 <DockRow
                   id="color"
                   label={t("cv.color")}
