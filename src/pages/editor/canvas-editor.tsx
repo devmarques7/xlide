@@ -19,6 +19,18 @@ import { decodeClip, readSystemClip, writeSystemClip } from "@/lib/xclip";
 import { VideoTrim } from "./video-trim";
 import { DockAction, DockPick, DockRow, DockSelect, DockSep, DockSize, DockSlider, DockToggles } from "./edit-dock";
 
+/* Cantos de qualquer item: quadrado (0), suave (11 px, o do template) ou redondo (pílula/círculo) */
+const RADIUS_PRESETS = ["square", "soft", "round"] as const;
+type RadiusPreset = (typeof RADIUS_PRESETS)[number];
+const maxRadius = (e: CanvasEl) => Math.max(1, Math.round(Math.min(e.w, e.h) / 2));
+const radiusPreset = (e: CanvasEl): RadiusPreset | undefined => {
+  const r = e.radius ?? 0;
+  if (r <= 0) return "square";
+  if (r >= maxRadius(e)) return "round";
+  return r === 11 ? "soft" : undefined;
+};
+const withRadius = (e: CanvasEl, p: RadiusPreset): CanvasEl => ({ ...e, radius: p === "square" ? undefined : p === "soft" ? Math.min(11, maxRadius(e)) : maxRadius(e) });
+
 const WEIGHTS = [[300, "Light"], [400, "Regular"], [500, "Medium"], [600, "Semibold"], [700, "Bold"], [800, "Extrabold"], [900, "Black"]] as const;
 
 type Kit = { id: string; title: string; colors: string[]; fonts: string[] };
@@ -1761,6 +1773,14 @@ export function CanvasEditor({
                   >
                     <DockSlider label={t("cv.opacity")} value={el.opacity ?? 1} min={0} max={1} format={(v) => `${Math.round(v * 100)}%`} onLive={(v) => live(el.id, { opacity: v >= 1 ? undefined : v })} onCommit={settle} />
                     <DockSlider label={t("dock.rotation")} value={el.rot ?? 0} min={-180} max={180} step={1} format={(v) => `${v}°`} onLive={(v) => live(el.id, { rot: v || undefined })} onCommit={settle} />
+                    <DockSep />
+                    <DockSlider label={t("dock.radius")} value={Math.min(el.radius ?? 0, maxRadius(el))} min={0} max={maxRadius(el)} step={1} format={(v) => `${v}px`} onLive={(v) => live(el.id, { radius: v || undefined })} onCommit={settle} />
+                    <DockPick
+                      label={t("dock.radius")}
+                      value={radiusPreset(el)}
+                      onPick={(v) => patchSel((e) => withRadius(e, v), [el.id])}
+                      options={RADIUS_PRESETS.map((v) => ({ v, label: t(`dock.radius.${v}`) }))}
+                    />
                   </DockRow>
                 )}
 
@@ -1774,6 +1794,13 @@ export function CanvasEditor({
                       format={(v) => `${Math.round(v * 100)}%`}
                       onLive={(v) => live(selIds, { opacity: v >= 1 ? undefined : v })}
                       onCommit={settle}
+                    />
+                    <DockSep />
+                    <DockPick
+                      label={t("dock.radius")}
+                      value={selEls.every((e) => radiusPreset(e) === radiusPreset(selEls[0])) ? radiusPreset(selEls[0]) : undefined}
+                      onPick={(v) => patchSel((e) => withRadius(e, v), selIds)}
+                      options={RADIUS_PRESETS.map((v) => ({ v, label: t(`dock.radius.${v}`) }))}
                     />
                   </DockRow>
                 )}
