@@ -4,7 +4,7 @@ import { apiFetch } from "./supabase";
 const MAX_SIDE = 1920;
 
 /** Resize to at most 1920px and re-encode as JPEG (keeps uploads small). */
-export async function compress(file: File, maxSide = MAX_SIDE): Promise<{ data: string; type: string }> {
+export async function compress(file: File, maxSide = MAX_SIDE, alpha = false): Promise<{ data: string; type: string }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -13,7 +13,8 @@ export async function compress(file: File, maxSide = MAX_SIDE): Promise<{ data: 
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const keepAlpha = file.type === "image/png" && file.size < 600_000;
-  const type = keepAlpha ? "image/png" : "image/jpeg";
+  // recortes (fundo transparente): WebP com transparência, leve e sem perder o recorte
+  const type = alpha ? "image/webp" : keepAlpha ? "image/png" : "image/jpeg";
   const url = canvas.toDataURL(type, 0.82);
   return { data: url.slice(url.indexOf(",") + 1), type };
 }
@@ -25,8 +26,8 @@ export interface UploadResult {
 }
 
 /** Uploads to the XLIDE server so every device can load it; falls back to a data URL. */
-export async function uploadImage(file: File): Promise<UploadResult> {
-  const { data, type } = await compress(file);
+export async function uploadImage(file: File, opts: { alpha?: boolean } = {}): Promise<UploadResult> {
+  const { data, type } = await compress(file, MAX_SIDE, opts.alpha);
   try {
     const res = await apiFetch("/api/images", {
       method: "POST",

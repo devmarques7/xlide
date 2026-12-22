@@ -109,6 +109,8 @@ export interface CanvasEl {
   pos?: string;
   /** Zoom of the photo inside its frame (1 = just covers it); scales around `pos`. */
   crop?: number;
+  /** Nome da camada (painel de camadas), ex. "Objeto (sem fundo)". */
+  name?: string;
   gray?: boolean;
   /** Image adjustments: brightness, contrast, saturation (1 = original) and blur in px. */
   bri?: number;

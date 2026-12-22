@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { uploadImage } from "@/lib/images";
+import { cutoutSubject, readTextLines } from "@/lib/image-layers";
 import { importVideoFile, importVideoLink, MAX_VIDEO, VIDEO_TYPES } from "@/lib/video";
 import { usePrefs } from "@/lib/prefs";
 import { supabase } from "@/lib/supabase";
@@ -647,7 +648,7 @@ export function CanvasEditor({
     commit({ ...cur, els: cur.els.map((x) => (x.id === order[i].id ? { ...x, z: a } : x.id === order[j].id ? { ...x, z: b } : x)) });
   };
   const layerName = (e: CanvasEl) =>
-    e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? (e.embed ? t("cv.link") : e.video ? t("cv.video") : t("cv.image")) : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
+    e.name ? e.name : e.kind === "text" ? (tx(e.text, lang, fallback).replace(/\{#[0-9a-fA-F]+\}|\{\/\}/g, "").slice(0, 40) || t("cv.text")) : e.kind === "image" ? (e.embed ? t("cv.link") : e.video ? t("cv.video") : t("cv.image")) : isLine(e) ? t("cv.line") : e.kind === "box" ? t("cv.box") : t("cv.drawing");
   /** Leaves text editing and saves what was typed first (removing the editor alone would lose it: no blur fires). */
   const stopEditing = () => {
     const n = editable.current;
@@ -984,6 +985,60 @@ export function CanvasEditor({
       else add({ kind: "image", x: Math.round((at?.x ?? CANVAS_W / 2) - 300), y: Math.round((at?.y ?? CANVAS_H / 2) - 200), w: 600, h: 400, src: r.url, fit: "cover" });
     } catch {
       toast.error(t("cv.uploadFailed"));
+    }
+  };
+  /* camadas a partir de uma imagem (no navegador, grátis): o objeto sem fundo por cima da foto, e o texto lido dela */
+  const [layering, setLayering] = useState<string | null>(null);
+  const splitSubject = async (id: string) => {
+    const e0 = liveCur.current.els.find((x) => x.id === id);
+    if (!e0?.src || layering) return;
+    setLayering(id);
+    const tid = toast.loading(t("cv.layersWorking"));
+    try {
+      const blob = await cutoutSubject(e0.src, (p) => toast.loading(`${t("cv.layersWorking")} ${Math.round(p * 100)}%`, { id: tid }));
+      const r = await uploadImage(new File([blob], "recorte.png", { type: "image/png" }), { alpha: true });
+      if (r.shared) rememberUpload(deck.id, r.url);
+      const e = liveCur.current.els.find((x) => x.id === id) ?? e0;
+      // mesma moldura, mesmo enquadramento: o recorte encaixa exatamente sobre o objeto da foto
+      const { id: _old, z: _z, video: _v, embed: _em, bg: _bg, ...rest } = e;
+      const nid = add({ ...rest, src: r.url, name: t("cv.layerSubject") } as Omit<CanvasEl, "id" | "z">);
+      patchEl(id, { name: e.name ?? t("cv.layerBackground") });
+      setSelIds([nid]);
+      toast.success(t("cv.layersDone"), { id: tid });
+    } catch {
+      toast.error(t("cv.layersFailed"), { id: tid });
+    } finally {
+      setLayering(null);
+    }
+  };
+  const textLayers = async (id: string) => {
+    const e = liveCur.current.els.find((x) => x.id === id);
+    if (!e?.src || layering) return;
+    setLayering(id);
+    const tid = toast.loading(t("cv.textWorking"));
+    try {
+      const { lines, w, h } = await readTextLines(e.src);
+      if (!lines.length) return void toast.info(t("cv.textNone"), { id: tid });
+      // onde cada linha da foto aparece no slide (mesma conta do enquadramento: cover, zoom e posição)
+      const contain = e.fit === "contain";
+      const s0 = contain ? Math.min(e.w / w, e.h / h) : Math.max(e.w / w, e.h / h) * Math.max(1, e.crop ?? 1);
+      const g = contain ? { left: (e.w - w * s0) / 2, top: (e.h - h * s0) / 2 } : cropGeo(e, { w, h });
+      const z0 = Math.max(1, ...liveCur.current.els.map((x) => x.z ?? 1));
+      const els = lines
+        .map((l, i) => {
+          const x = e.x + g.left + l.x * s0, y = e.y + g.top + l.y * s0, lw = l.w * s0, lh = l.h * s0;
+          return { id: uid("e_"), z: z0 + 1 + i, kind: "text", x: Math.round(x), y: Math.round(y), w: Math.round(lw * 1.08 + 8), h: Math.round(lh * 1.25), size: Math.max(6, Math.round(lh * 0.95)), lh: 1.1, color: l.dark ? "#111111" : "#FFFFFF", text: { [lang]: l.text }, name: l.text.slice(0, 30), ...(fonts[0] ? { font: fonts[0] } : {}) } as CanvasEl;
+        })
+        // só o que ficou dentro da moldura visível
+        .filter((x) => x.x + x.w > e.x && x.x < e.x + e.w && x.y + x.h > e.y && x.y < e.y + e.h);
+      if (!els.length) return void toast.info(t("cv.textNone"), { id: tid });
+      commit({ ...liveCur.current, els: [...liveCur.current.els, ...els] });
+      setSelIds(els.map((x) => x.id));
+      toast.success(t("cv.textDone").replace("{n}", String(els.length)), { id: tid });
+    } catch {
+      toast.error(t("cv.layersFailed"), { id: tid });
+    } finally {
+      setLayering(null);
     }
   };
   /* videos: the file goes to Storage, its first frame becomes the photo (PDF / print / thumbnails) */
@@ -1604,6 +1659,12 @@ export function CanvasEditor({
                         <DockAction onClick={() => ((fileTarget.current = el.id), fileIn.current?.click())}>{el.video ? t("cv.replaceFrame") : t("cv.replace")}</DockAction>
                         {!el.video && <DockAction onClick={() => ((fileTarget.current = el.id), videoIn.current?.click())}>{t("cv.videoAddToImage")}</DockAction>}
                         <DockAction onClick={() => (cropping === el.id ? doneCrop() : startCrop(el.id))} disabled={!el.src}>{cropping === el.id ? t("cv.cropDone") : t("cv.crop")}</DockAction>
+                        {!el.video && !el.embed && (
+                          <>
+                            <DockAction onClick={() => void splitSubject(el.id)} disabled={!el.src || !!layering}>{layering === el.id ? t("cv.layersWorking") : t("cv.layersSplit")}</DockAction>
+                            <DockAction onClick={() => void textLayers(el.id)} disabled={!el.src || !!layering}>{t("cv.layersText")}</DockAction>
+                          </>
+                        )}
                       </>
                     }
                     more={
