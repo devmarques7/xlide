@@ -36,8 +36,12 @@ type Drag = { mode: "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw"; 
 /* Linhas sugestivas: bordas e centros da página, margens e de cada outro item. Ao arrastar, o item
    encaixa na mais próxima e uma linha mostra com quem ele está alinhado (acima, abaixo, ao lado). */
 type SnapLine = { at: number; from: number; to: number };
-type SnapLines = { xs: SnapLine[]; ys: SnapLine[] };
-type Guide = { v?: { at: number; from: number; to: number }; h?: { at: number; from: number; to: number } };
+/* Espaços entre itens vizinhos (como o "smart spacing" do Figma): ao arrastar, o item encaixa no mesmo
+   espaço que já existe entre outros itens e uma marca mostra a distância (e quanto falta para igualar). */
+type Gap = { gap: number; vert: boolean; at: number; a: number; b: number };
+type GapMark = { vert: boolean; at: number; a: number; b: number; label: string; hot: boolean };
+type SnapLines = { xs: SnapLine[]; ys: SnapLine[]; gaps: Gap[]; boxes: { x: number; y: number; w: number; h: number }[] };
+type Guide = { v?: { at: number; from: number; to: number }; h?: { at: number; from: number; to: number }; marks?: GapMark[] };
 function snapLines(els: CanvasEl[], skip: Set<string>, W: number, H: number): SnapLines {
   const xs: SnapLine[] = [0, W / 2, W, 48, W - 48].map((at) => ({ at, from: 0, to: H }));
   const ys: SnapLine[] = [0, H / 2, H, 64, H - 64].map((at) => ({ at, from: 0, to: W }));
@@ -46,7 +50,67 @@ function snapLines(els: CanvasEl[], skip: Set<string>, W: number, H: number): Sn
     for (const at of [o.x, o.x + o.w / 2, o.x + o.w]) xs.push({ at, from: o.y, to: o.y + o.h });
     for (const at of [o.y, o.y + o.h / 2, o.y + o.h]) ys.push({ at, from: o.x, to: o.x + o.w });
   }
-  return { xs, ys };
+  // itens comuns (sem fundos de página inteira nem rodados) e o espaço entre cada um e o vizinho mais próximo
+  const boxes = els.filter((o) => !skip.has(o.id) && !o.rot && !(o.w >= W * 0.9 && o.h >= H * 0.9)).map(({ x, y, w, h }) => ({ x, y, w, h }));
+  const gaps: Gap[] = [];
+  for (const a of boxes) {
+    let below: (typeof boxes)[number] | null = null, right: (typeof boxes)[number] | null = null;
+    for (const b of boxes) {
+      if (b === a) continue;
+      if (a.x < b.x + b.w && b.x < a.x + a.w && b.y >= a.y + a.h && (!below || b.y < below.y)) below = b;
+      if (a.y < b.y + b.h && b.y < a.y + a.h && b.x >= a.x + a.w && (!right || b.x < right.x)) right = b;
+    }
+    if (below) gaps.push({ gap: below.y - (a.y + a.h), vert: true, at: (Math.max(a.x, below.x) + Math.min(a.x + a.w, below.x + below.w)) / 2, a: a.y + a.h, b: below.y });
+    if (right) gaps.push({ gap: right.x - (a.x + a.w), vert: false, at: (Math.max(a.y, right.y) + Math.min(a.y + a.h, right.y + right.h)) / 2, a: a.x + a.w, b: right.x });
+  }
+  return { xs, ys, gaps: gaps.filter((g) => g.gap > 0.5 && g.gap < Math.max(W, H) / 3), boxes };
+}
+/** Vizinhos do item que se move (acima/abaixo, à esquerda/direita), encaixe no mesmo espaço e as marcas. */
+function spacing(L: SnapLines, box: { x: number; y: number; w: number; h: number }, tol: number, snapX: number | null, snapY: number | null) {
+  let { x, y } = box;
+  const { w, h } = box;
+  const near = () => {
+    let up = null as null | (typeof L.boxes)[number], dn = up, lf = up, rt = up;
+    for (const o of L.boxes) {
+      if (o.x < x + w && x < o.x + o.w) {
+        if (o.y + o.h <= y + h / 2 && o.y + o.h <= y + tol && (!up || o.y + o.h > up.y + up.h)) up = o;
+        if (o.y >= y + h / 2 && o.y >= y + h - tol && (!dn || o.y < dn.y)) dn = o;
+      }
+      if (o.y < y + h && y < o.y + o.h) {
+        if (o.x + o.w <= x + w / 2 && o.x + o.w <= x + tol && (!lf || o.x + o.w > lf.x + lf.w)) lf = o;
+        if (o.x >= x + w / 2 && o.x >= x + w - tol && (!rt || o.x < rt.x)) rt = o;
+      }
+    }
+    return { up, dn, lf, rt };
+  };
+  const vg = L.gaps.filter((g) => g.vert), hg = L.gaps.filter((g) => !g.vert);
+  let n = near();
+  // encaixe: só quando não há linha de alinhamento mais perto (snapX/snapY = distância dessa linha)
+  const best = (cands: [number, number][], cur: number, other: number | null) => {
+    let r: number | null = null, d = other ?? tol + 1;
+    for (const [target] of cands) if (Math.abs(target - cur) <= tol && Math.abs(target - cur) < d) ((d = Math.abs(target - cur)), (r = target));
+    return r;
+  };
+  const ty = best([...(n.up ? vg.map((g) => [n.up!.y + n.up!.h + g.gap, 0] as [number, number]) : []), ...(n.dn ? vg.map((g) => [n.dn!.y - g.gap - h, 0] as [number, number]) : [])], y, snapY);
+  if (ty != null) y = ty;
+  const tx = best([...(n.lf ? hg.map((g) => [n.lf!.x + n.lf!.w + g.gap, 0] as [number, number]) : []), ...(n.rt ? hg.map((g) => [n.rt!.x - g.gap - w, 0] as [number, number]) : [])], x, snapX);
+  if (tx != null) x = tx;
+  n = near();
+  const marks: GapMark[] = [];
+  const add = (vert: boolean, gap: number, at: number, a: number, b: number, refs: Gap[]) => {
+    if (gap <= 0.5) return;
+    const same = refs.filter((g) => Math.abs(g.gap - gap) < 0.6);
+    const goal = refs.map((g) => g.gap).filter((v) => Math.abs(v - gap) <= 48).sort((p, q) => Math.abs(p - gap) - Math.abs(q - gap))[0];
+    const r = Math.round(gap);
+    marks.push({ vert, at, a, b, hot: same.length > 0, label: same.length || goal == null ? `${r}` : `${r} → ${Math.round(goal)} (${goal > gap ? "+" : "−"}${Math.round(Math.abs(goal - gap))})` });
+    for (const g of same.slice(0, 6)) marks.push({ vert, at: g.at, a: g.a, b: g.b, label: `${Math.round(g.gap)}`, hot: true });
+  };
+  const mid = (a0: number, a1: number, b0: number, b1: number) => (Math.max(a0, b0) + Math.min(a1, b1)) / 2;
+  if (n.up) add(true, y - (n.up.y + n.up.h), mid(x, x + w, n.up.x, n.up.x + n.up.w), n.up.y + n.up.h, y, vg);
+  if (n.dn) add(true, n.dn.y - (y + h), mid(x, x + w, n.dn.x, n.dn.x + n.dn.w), y + h, n.dn.y, vg);
+  if (n.lf) add(false, x - (n.lf.x + n.lf.w), mid(y, y + h, n.lf.y, n.lf.y + n.lf.h), n.lf.x + n.lf.w, x, hg);
+  if (n.rt) add(false, n.rt.x - (x + w), mid(y, y + h, n.rt.y, n.rt.y + n.rt.h), x + w, n.rt.x, hg);
+  return { x, y, sx: tx != null, sy: ty != null, marks };
 }
 /** A linha mais próxima de alguma das bordas (edge = posição da borda, off = distância dela até o início do item). */
 function nearestLine(edges: readonly (readonly [number, number])[], lines: SnapLine[], tol: number) {
@@ -721,7 +785,7 @@ export function CanvasEditor({
     // tolerância de ~8 px na tela, seja qual for o zoom; segure Alt para mover livre, sem encaixar
     const tol = Math.max(3, 8 / (fit.k || 1));
     d.lines ??= snapLines(canvas.els, new Set(d.starts.map((x) => x.id)), CANVAS_W, CANVAS_H);
-    const L = e.altKey ? { xs: [], ys: [] } : d.lines;
+    const L: SnapLines = e.altKey ? { xs: [], ys: [], gaps: [], boxes: [] } : d.lines;
     /** Linha que vai do item até o item com quem ele se alinhou (só o trecho entre eles). */
     const span = (line: SnapLine, a: number, b: number) => ({ at: line.at, from: Math.min(line.from, a), to: Math.max(line.to, b) });
     if (d.mode === "move") {
@@ -732,11 +796,14 @@ export function CanvasEditor({
       x = b.x + dx;
       y = b.y + dy;
       const sx = nearestLine([[x, 0], [x + w / 2, w / 2], [x + w, w]], L.xs, tol);
-      if (sx) x = sx.line.at - sx.off;
       const sy = nearestLine([[y, 0], [y + h / 2, h / 2], [y + h, h]], L.ys, tol);
-      if (sy) y = sy.line.at - sy.off;
-      if (sx) g.v = span(sx.line, y, y + h);
-      if (sy) g.h = span(sy.line, x, x + w);
+      // espaço igual ao de outros itens: ganha da linha de alinhamento quando está mais perto
+      const sp = spacing(L, { x, y, w, h }, tol, sx ? sx.d : null, sy ? sy.d : null);
+      x = sp.sx ? sp.x : sx ? sx.line.at - sx.off : x;
+      y = sp.sy ? sp.y : sy ? sy.line.at - sy.off : y;
+      g.marks = spacing(L, { x, y, w, h }, 0.5, null, null).marks;
+      if (sx && !sp.sx) g.v = span(sx.line, y, y + h);
+      if (sy && !sp.sy) g.h = span(sy.line, x, x + w);
       const ox = Math.round(x - b.x);
       const oy = Math.round(y - b.y);
       const moved = new Map(d.starts.map((st) => [st.id, st]));
@@ -1318,6 +1385,25 @@ export function CanvasEditor({
               )}
               {/* linhas sugestivas: do item até quem está alinhado com ele (bordas e centros) */}
               {guides.v && <div className="pointer-events-none absolute" style={{ left: guides.v.at - 0.5 / k, top: guides.v.from, height: Math.max(1, guides.v.to - guides.v.from), width: 1 / k, background: "#ff2d87", zIndex: 100001 }} />}
+              {guides.marks?.map((m, i) => {
+                const c = m.hot ? "#ff2d87" : "#8b5cf6";
+                const len = Math.max(1, m.b - m.a);
+                const line = m.vert ? { left: m.at - 0.5 / k, top: m.a, width: 1 / k, height: len } : { top: m.at - 0.5 / k, left: m.a, height: 1 / k, width: len };
+                const cap = (p: number) => (m.vert ? { left: m.at - 5 / k, top: p - 0.5 / k, width: 10 / k, height: 1 / k } : { top: m.at - 5 / k, left: p - 0.5 / k, height: 10 / k, width: 1 / k });
+                return (
+                  <Fragment key={"gm" + i}>
+                    <div className="pointer-events-none absolute" style={{ ...line, background: c, zIndex: 100001 }} />
+                    <div className="pointer-events-none absolute" style={{ ...cap(m.a), background: c, zIndex: 100001 }} />
+                    <div className="pointer-events-none absolute" style={{ ...cap(m.b), background: c, zIndex: 100001 }} />
+                    <div
+                      className="pointer-events-none absolute whitespace-nowrap font-semibold text-white"
+                      style={{ left: m.vert ? m.at + 6 / k : m.a + len / 2, top: m.vert ? m.a + len / 2 : m.at + 6 / k, transform: m.vert ? "translateY(-50%)" : "translateX(-50%)", fontSize: 11 / k, lineHeight: 1, padding: `${3 / k}px ${5 / k}px`, borderRadius: 4 / k, background: c, zIndex: 100002 }}
+                    >
+                      {m.label}
+                    </div>
+                  </Fragment>
+                );
+              })}
               {guides.h && <div className="pointer-events-none absolute" style={{ top: guides.h.at - 0.5 / k, left: guides.h.from, width: Math.max(1, guides.h.to - guides.h.from), height: 1 / k, background: "#ff2d87", zIndex: 100001 }} />}
             </div>
           )}
