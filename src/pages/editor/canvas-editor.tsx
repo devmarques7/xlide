@@ -1199,7 +1199,7 @@ export function CanvasEditor({
           onDrop={onDrop}
         >
           {k > 0 && (
-            <div className="xs-cv" data-l={lang} style={{ width: CANVAS_W, height: CANVAS_H, background: cur.bg ?? "#111", ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
+            <div className="xs-cv" data-l={lang} style={{ width: CANVAS_W, height: CANVAS_H, background: cur.bg ?? "#111", ["--xs-k" as string]: k, ["--xg-bg" as string]: cur.bg ?? "#111", ...(deckKit?.applied && kitVars), transform: `translate(${fit.x}px, ${fit.y}px) scale(${k})` }}>
               {[...cur.els]
                 .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
                 .map((e) => {

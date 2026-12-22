@@ -84,8 +84,9 @@ export function boxStyle(el: CanvasEl): CSSProperties {
     position: "absolute",
     left: el.x,
     top: el.y,
-    width: el.w,
-    height: el.h,
+    // linhas finas (1–3 px) nunca somem quando o slide é desenhado em escala menor: no mínimo 1 px na tela
+    width: el.kind === "box" && el.w <= 3 && el.h > el.w ? `max(${el.w}px, calc(1px / var(--xs-k, 1)))` : el.w,
+    height: el.kind === "box" && el.h <= 3 && el.w >= el.h ? `max(${el.h}px, calc(1px / var(--xs-k, 1)))` : el.h,
     zIndex: el.z ?? 1,
     opacity: el.opacity,
     transform: el.rot ? `rotate(${el.rot}deg)` : undefined,
@@ -381,7 +382,7 @@ export function CanvasStage({ canvas, lang, fallback, responsive, padBottom }: {
       {flow && canvas.phone && <PhonePage phone={canvas.phone} lang={lang} fallback={fallback} w={fit.w} h={fit.h} />}
       {flow && !canvas.phone && <CanvasFlow canvas={canvas} lang={lang} fallback={fallback} padBottom={padBottom} />}
       {!flow && fit.k > 0 && (
-        <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
+        <div className="xs-cv" data-l={lang} style={{ background: canvas.bg ?? "#111", ["--xg-bg" as string]: canvas.bg ?? "#111", ["--xs-k" as string]: fit.k, transform: `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})` }}>
           {[...canvas.els]
             .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
             .map((el) => (
@@ -403,7 +404,7 @@ export function PhonePage({ phone, lang, fallback, w, h }: { phone: NonNullable<
   return (
     <div style={{ position: "absolute", inset: 0, background: bg, overflow: "hidden" }}>
       {k > 0 && (
-        <div className="xs-cv" data-l={lang} style={{ width: PHONE_W, height: PHONE_H, background: bg, ["--xg-bg" as string]: bg, transform: `translate(${(w - PHONE_W * k) / 2}px, ${(h - PHONE_H * k) / 2}px) scale(${k})` }}>
+        <div className="xs-cv" data-l={lang} style={{ width: PHONE_W, height: PHONE_H, background: bg, ["--xg-bg" as string]: bg, ["--xs-k" as string]: k, transform: `translate(${(w - PHONE_W * k) / 2}px, ${(h - PHONE_H * k) / 2}px) scale(${k})` }}>
           {[...phone.els]
             .sort((a, b) => (a.z ?? 1) - (b.z ?? 1))
             .map((el) => (

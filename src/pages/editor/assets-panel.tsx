@@ -154,7 +154,7 @@ export function AssetsPanel({ deck, lang, canvasOpen }: { deck: Presentation; la
     return (
       <button type="button" onClick={onClick} title={label ?? t("assets.insert")} className="grid h-28 place-items-center overflow-hidden border border-border bg-muted/50 hover:border-foreground">
         <div className="relative" style={{ width: el.w * k, height: el.h * k }}>
-          <div className="xs-cv-mini absolute top-0 left-0 origin-top-left" data-l={lang} style={{ width: el.w, height: el.h, transform: `scale(${k})`, background: el.bg }}>
+          <div className="xs-cv-mini absolute top-0 left-0 origin-top-left" data-l={lang} style={{ width: el.w, height: el.h, ["--xs-k" as string]: k, transform: `scale(${k})`, background: el.bg }}>
             <ElBody el={el} lang={lang} fallback={deck.defaultLanguage} />
           </div>
         </div>
