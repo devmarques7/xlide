@@ -51,8 +51,8 @@ export function useDeckOrFetch(id: string | undefined) {
     void loadPresentation(id);
     // Com a página aberta, vai buscando o que mudou no servidor (MCP, outro aparelho), para a cópia
     // aberta não ficar velha nem gravar por cima.
-    const t = setInterval(() => document.visibilityState === "visible" && void loadPresentation(id), 15000);
-    const onFocus = () => void loadPresentation(id);
+    const t = setInterval(() => document.visibilityState === "visible" && void loadPresentation(id, { ifChanged: true }), 15000);
+    const onFocus = () => void loadPresentation(id, { ifChanged: true });
     window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(t);

@@ -11,6 +11,12 @@ export default async function handler(req, res) {
   const { id } = req.query;
   const key = `xlide:p:${id}`;
   if (req.method === "GET") {
+    // ?stamp=1: só a versão (updatedAt), para o editor aberto saber se mudou sem baixar o deck inteiro
+    if (req.query.stamp) {
+      if (hasSupabase) { const u = await deckStore.stamp(id); return u == null ? res.status(404).json({ error: "not_found" }) : res.json({ updatedAt: u }); }
+      const [v] = await redis(["GET", key]);
+      return v ? res.json({ updatedAt: JSON.parse(v).updatedAt || 0 }) : res.status(404).json({ error: "not_found" });
+    }
     if (hasSupabase) { const d = await deckStore.get(id); return d ? res.json(d) : res.status(404).json({ error: "not_found" }); }
     const [v] = await redis(["GET", key]);
     return v ? res.json(JSON.parse(v)) : res.status(404).json({ error: "not_found" });

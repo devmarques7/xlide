@@ -284,8 +284,16 @@ export async function syncFromServer(attempt = 0): Promise<void> {
 }
 
 /** Busca um deck no servidor e o põe na lista deste navegador (se faltar ou estiver mais velho). */
-export async function loadPresentation(id: string): Promise<Presentation | undefined> {
+export async function loadPresentation(id: string, opts: { ifChanged?: boolean } = {}): Promise<Presentation | undefined> {
   try {
+    // verificação periódica: pergunta só a versão; o deck inteiro (centenas de KB) só desce se mudou
+    if (opts.ifChanged && serverVersion.has(id)) {
+      const st = await apiFetch(`/api/presentations/${id}?stamp=1`);
+      if (st.ok) {
+        const { updatedAt } = (await st.json()) as { updatedAt: number };
+        if (updatedAt <= (serverVersion.get(id) ?? 0)) return cache.find((p) => p.id === id);
+      }
+    }
     const res = await apiFetch(`/api/presentations/${id}`);
     if (!res.ok) return undefined;
     const r: Presentation = await res.json();

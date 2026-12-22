@@ -122,6 +122,19 @@ function nearestLine(edges: readonly (readonly [number, number])[], lines: SnapL
     }
   return best;
 }
+/** Aplica sobre `live` o que mudou de `base` para `next` (por elemento): o que outra alteração já fez fica. */
+function rebaseCanvas(base: SlideCanvas, next: SlideCanvas, live: SlideCanvas): SlideCanvas {
+  const J = (v: unknown) => JSON.stringify(v ?? null);
+  const out = { ...live } as Record<string, unknown>;
+  const B = base as unknown as Record<string, unknown>, N = next as unknown as Record<string, unknown>;
+  for (const k of new Set([...Object.keys(B), ...Object.keys(N)])) if (k !== "els" && J(N[k]) !== J(B[k])) out[k] = N[k];
+  const bm = new Map(base.els.map((e) => [e.id, e]));
+  const nm = new Map(next.els.map((e) => [e.id, e]));
+  const els = live.els.filter((e) => !(bm.has(e.id) && !nm.has(e.id))).map((e) => (nm.has(e.id) && bm.has(e.id) && J(nm.get(e.id)) !== J(bm.get(e.id)) ? nm.get(e.id)! : e));
+  for (const e of next.els) if (!bm.has(e.id) && !els.some((x) => x.id === e.id)) els.push(e);
+  out.els = els;
+  return out as unknown as SlideCanvas;
+}
 /** Bounding box of several elements (page px). */
 const bbox = (els: CanvasEl[]) => {
   const x = Math.min(...els.map((e) => e.x));
@@ -397,6 +410,12 @@ export function CanvasEditor({
   const kits = useKits();
   const [kitId, setKitId] = useState<string>("");
   const cur = draft ?? canvas;
+  /* Versão mais recente do slide, mesmo antes do React redesenhar. Duas alterações no mesmo gesto
+     (ex.: sair da edição de um texto e, no mesmo duplo clique, criar outro) eram calculadas a partir da
+     mesma cópia e a segunda apagava a primeira. commit() junta a segunda por cima da primeira. */
+  const seenCur = useRef(cur);
+  const liveCur = useRef(cur);
+  if (seenCur.current !== cur) ((seenCur.current = cur), (liveCur.current = cur));
   /** The element and every member of its group. */
   const withGroup = (id: string, els = cur.els) => {
     const g = els.find((x) => x.id === id)?.group;
@@ -452,6 +471,9 @@ export function CanvasEditor({
   ];
 
   const commit = (next: SlideCanvas) => {
+    const base = seenCur.current, live = liveCur.current;
+    if (live !== base && next !== live) next = rebaseCanvas(base, next, live);
+    liveCur.current = next;
     past.current = [...past.current.slice(-60), canvas];
     future.current = [];
     setDraft(null);
