@@ -98,6 +98,7 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   });
   useEffect(() => writeParam("tab", tab === "content" ? null : tab === "identity" ? "identidade" : tab), [tab]);
   const [shareOpen, setShareOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   // Right panel: closed by default; the tab buttons live in the header and open/close it.
   const [panel, setPanelState] = useState(() => tab === "identity" || localStorage.getItem("xlide.editor.panel") === "1");
   const setPanel = (v: boolean) => {
@@ -425,6 +426,20 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
   });
 
   const title = tx(deck.title, editLang, deck.defaultLanguage);
+  // renomear: duplo clique no título do cabeçalho (grava na língua em edição)
+  const saveTitle = (raw: string) => {
+    setRenaming(false);
+    const v = raw.trim();
+    if (!v || v === title) return;
+    const cur = deck.title;
+    const next =
+      typeof cur === "object" && cur
+        ? { ...cur, [editLang]: v }
+        : editLang === deck.defaultLanguage
+          ? v
+          : { [deck.defaultLanguage]: cur ?? "", [editLang]: v };
+    update({ title: next });
+  };
   const TABS = [
     { v: "content", icon: FileText, label: music ? t("editor.tabLyrics") : t("editor.content") },
     { v: "design", icon: Palette, label: music ? t("editor.tabStyle") : t("editor.design") },
@@ -480,7 +495,28 @@ function EditorInner({ deck, initialLang }: { deck: Presentation; initialLang: L
           <LogoMark className="hidden size-6 sm:inline-grid" />
           <div className="min-w-0 flex-1 px-1">
             <p className="label-xs truncate text-muted-foreground">{t("editor.deck")}</p>
-            <h1 className="truncate text-sm font-medium uppercase tracking-tight sm:text-base">{title || t("common.untitled")}</h1>
+            {renaming ? (
+              <input
+                autoFocus
+                defaultValue={title}
+                aria-label={t("editor.renameHint")}
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={(e) => saveTitle(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") setRenaming(false);
+                }}
+                className="w-full rounded-sm bg-muted px-1 text-sm font-medium uppercase tracking-tight outline-none ring-1 ring-ring sm:text-base"
+              />
+            ) : (
+              <h1
+                className="cursor-text truncate text-sm font-medium uppercase tracking-tight sm:text-base"
+                title={t("editor.renameHint")}
+                onDoubleClick={() => setRenaming(true)}
+              >
+                {title || t("common.untitled")}
+              </h1>
+            )}
           </div>
           <div className="hidden border-r border-border pr-2 lg:block">{tabButtons}</div>
 
