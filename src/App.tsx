@@ -108,6 +108,8 @@ export default function App() {
           <Route path="/slides" element={<RequireCode><Dashboard /></RequireCode>} />
           <Route path="/boards" element={<RequireCode><Boards /></RequireCode>} />
           <Route path="/b/:id" element={<RequireCode><BoardPage /></RequireCode>} />
+          {/* Acompanhar ao vivo: só a equipe. Para clientes, o link /c/… (Compartilhamentos). */}
+          <Route path="/board/:id" element={<RequireCode><BoardViewPage /></RequireCode>} />
           <Route path="/identity" element={<RequireCode><Identity /></RequireCode>} />
           <Route path="/elementos" element={<RequireCode><Graphics /></RequireCode>} />
           <Route path="/p/:id" element={<RequireCode><Editor /></RequireCode>} />
@@ -123,7 +125,6 @@ export default function App() {
           {/* Remote asks for the passcode itself so a phone can pair in one step. */}
           <Route path="/remote/:id" element={<Remote />} />
           {/* Audience view is public: shared by link / QR. */}
-          <Route path="/board/:id" element={<BoardViewPage />} />
           <Route path="/view/:id" element={<Viewer />} />
           <Route path="/c/:id" element={<ShareView />} />
           {/* Public site: the deck as a responsive page + PDF download. */}

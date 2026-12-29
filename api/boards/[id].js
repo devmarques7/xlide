@@ -2,7 +2,7 @@ import { boardStore, originOf } from "../_boards.js";
 import { renderPreview } from "../_preview.js";
 import { needRedis, noStore } from "../_redis.js";
 import { guard } from "../_auth.js";
-import { guardWrite } from "../_shares.js";
+import { guardRead, guardWrite } from "../_shares.js";
 
 export default async function handler(req, res) {
   noStore(res);
@@ -20,6 +20,8 @@ export default async function handler(req, res) {
     return res.end(png);
   }
   if (req.method === "GET") {
+    // o board inteiro também é fechado: equipe com sessão/chave, ou convidado com link de edição (/c/…)
+    if (!(await guardRead(req, res, id))) return;
     // ?since=<updatedAt>: the open board asks "changed?" every few seconds; answer 204 without the document.
     const since = Number(req.query.since);
     if (since > 0 && boardStore.stamp) {

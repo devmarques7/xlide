@@ -285,6 +285,16 @@ export async function shareCanWrite(req, kind, resId) {
   if (ok && adm.guest) rest("xlide_share_events", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ share_id: adm.share.id, guest_id: adm.guest.id, kind: "edit", area: kind === "deck" ? "deck" : "board", ref: resId }]) }).catch(() => {});
   return ok;
 }
+/** guard de leitura de um board: membro com sessão/chave, OU convidado com link de edição daquele board. */
+export async function guardRead(req, res, resId) {
+  if (!hasSupabase) return true;
+  const id = req.headers["x-xlide-share"];
+  if (id) {
+    const adm = await admit(String(id), req.headers["x-xlide-share-code"], bearer(req, null)).catch(() => ({ error: "x" }));
+    if (!adm.error && !adm.anon && adm.share.permission === "edit" && adm.share.board_id === resId) return true;
+  }
+  return !!(await requireActor(req, res));
+}
 /** guard de gravação: membro que edita OU convidado com link de edição para aquele id. */
 export async function guardWrite(req, res, kind, resId) {
   if (!hasSupabase) return true;
