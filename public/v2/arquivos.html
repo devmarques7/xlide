@@ -230,11 +230,29 @@ function entries() {
 function pvOf(e) {
   if (e.type === "folder") return FILEUI.folderSVG(PROJECTS.count(e.p), e.p.status === "arquivado" ? "arquivado" : "");
   if (e.kind === "file") { try { return DRAWER.mini({ ...e.f, seconds: 0 }); } catch { return UI.I.doc; } }
-  if (e.kind === "board") return `<img class="shot" src="/api/boards/${encodeURIComponent(e.id)}?preview=map&width=520" alt="" loading="lazy" onerror="this.remove()">`;
+  if (e.kind === "board") return `<img class="shot" data-board="${esc(e.id)}" alt="">`;
   if (e.kind === "deck" && e.id in XL.decks) { try { return CARDS.pvDeckReal(XL.decks[e.id]); } catch {} }
   if (e.kind === "song" && e.id in XL.songs) { try { return CARDS.pvSong(e.id); } catch {} }
   return `<span class="ico">${UI.I[e.kind === "program" ? "list" : e.kind === "share" ? "link" : "doc"] || UI.I.doc}</span>`;
 }
+// a prévia do board pede sessão: um <img> não envia o token, por isso a imagem vem por fetch (só quando aparece no ecrã)
+const shots = new Map(); // id → Promise<url>
+const shotUrl = (id) => {
+  if (!shots.has(id)) shots.set(id, (async () => {
+    const tok = window.XCLOUD && XCLOUD.token ? await XCLOUD.token() : null;
+    const r = await fetch(`/api/boards/${encodeURIComponent(id)}?preview=map&width=520`, { headers: tok ? { Authorization: "Bearer " + tok } : {} });
+    if (!r.ok) throw new Error(String(r.status));
+    return URL.createObjectURL(await r.blob());
+  })().catch((e) => { shots.delete(id); throw e; }));
+  return shots.get(id);
+};
+const shotSeen = new IntersectionObserver((L) => L.forEach((x) => {
+  if (!x.isIntersecting) return;
+  shotSeen.unobserve(x.target);
+  shotUrl(x.target.dataset.board).then((u) => (x.target.src = u), () => x.target.remove());
+}), { rootMargin: "200px" });
+const watchShots = () => document.querySelectorAll("img[data-board]:not([src])").forEach((i) => shotSeen.observe(i));
+new MutationObserver(watchShots).observe(document.documentElement, { childList: true, subtree: true });
 const hrefOf = (e) => {
   const id = encodeURIComponent(e.id);
   if (e.type === "folder") return "arquivos.html?pasta=pj:" + e.id;

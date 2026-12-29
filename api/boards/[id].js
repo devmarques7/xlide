@@ -9,7 +9,8 @@ export default async function handler(req, res) {
   if (needRedis(res, { supabaseOk: true })) return;
   const { id } = req.query;
   if (req.method === "GET" && req.query.preview) {
-    // PNG of the map, moodboard or kanban (for AI tools and quick looks).
+    // PNG of the map, moodboard or kanban (for AI tools and quick looks): only the team, with a session or an MCP key.
+    if (!(await guard(req, res))) return;
     const b = await boardStore.get(id);
     if (!b) return res.status(404).json({ error: "not_found" });
     const view = ["map", "moodboard", "kanban"].includes(req.query.preview) ? req.query.preview : "map";
