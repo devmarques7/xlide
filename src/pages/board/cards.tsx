@@ -1,9 +1,11 @@
 import {
   ArrowRight, BarChart3, Check, CheckSquare, File, FileText, Film, Image as ImageIcon, Lightbulb, Link2, PenTool, StickyNote, Target, type LucideIcon,
-  Pin,
+  MessageSquare, Pin, X,
 } from "lucide-react";
 import { useRef, type CSSProperties } from "react";
+import { toast } from "sonner";
 import { usePrefs } from "@/lib/prefs";
+import { openComments, unseenBy } from "./notes";
 import { VideoTile } from "./inline-video";
 import { InstagramFeedCard } from "./instagram-feed";
 import { isWideVideo, useLinkVideo } from "@/lib/link-video";
@@ -58,6 +60,12 @@ interface CardProps {
   onDone?: () => void;
   /** Live size while the corner is dragged. */
   size?: { w: number; h: number };
+  /** Tira a etiqueta do card (Proposta, A completar…). */
+  onClearTag?: () => void;
+  /** Abre os comentários do card. */
+  onNotes?: () => void;
+  /** Nome de quem está usando (comentários por ver). */
+  me?: string;
   /** A highlighted word was clicked. */
   onWord?: (word: string) => void;
 }
@@ -100,7 +108,7 @@ export function Linkify({ text }: { text: string }) {
 }
 
 /** ==destaque== (liga a outros cards) e ??para analisar?? (trecho guardado para revisar depois). */
-export const MARK_RE = /(==|\?\?)([^\n]{1,200}?)\1/g;
+export const MARK_RE = /(==|\?\?)([^\n]{1,2000}?)\1/g;
 export const REVIEW_COLOR = "#F5A524";
 
 export function RichText({ text, accent, onWord }: { text: string; accent: string; onWord?: (word: string) => void }) {
@@ -144,23 +152,60 @@ export function RichText({ text, accent, onWord }: { text: string; accent: strin
   return <>{out}</>;
 }
 
-/** Wraps the selected text of a textarea in ==…== / ??…?? (or removes the marks). */
+/**
+ * Marca (ou desmarca) o trecho [a, b) com ==…== ou ??…??. Trabalha letra a letra, linha a linha: funciona com
+ * várias linhas, por cima de outra marca (que se divide) e tira a marca se o trecho todo já a tem.
+ */
+export function markRange(value: string, a: number, b: number, mark: "==" | "??") {
+  const chars: { ch: string; m: string; on: boolean }[] = [];
+  let at = 0;
+  for (const line of value.split("\n")) {
+    if (at) chars.push({ ch: "\n", m: "", on: false });
+    const put = (from: number, to: number, m: string) => {
+      for (let k = from; k < to; k++) chars.push({ ch: line[k]!, m, on: at + k >= a && at + k < b });
+    };
+    let last = 0;
+    for (const x of line.matchAll(MARK_RE)) {
+      put(last, x.index!, "");
+      put(x.index! + 2, x.index! + x[0].length - 2, x[1]!);
+      last = x.index! + x[0].length;
+    }
+    put(last, line.length, "");
+    at += line.length + 1;
+  }
+  // espaços nas pontas do trecho ficam de fora da marca
+  const on = chars.filter((c) => c.on);
+  while (on.length && !on[0]!.ch.trim()) on.shift()!.on = false;
+  while (on.length && !on[on.length - 1]!.ch.trim()) on.pop()!.on = false;
+  if (!on.length) return null;
+  const off = on.every((c) => c.m === mark);
+  for (const c of on) c.m = off ? "" : mark;
+  let out = "", cur = "", start = -1, end = 0;
+  for (const c of chars) {
+    if (c.m !== cur) {
+      out += cur + c.m;
+      cur = c.m;
+    }
+    if (c.on && start < 0) start = out.length;
+    out += c.ch;
+    if (c.on) end = out.length;
+  }
+  return { value: out + cur, a: start, b: end };
+}
+
+/** Marca o trecho selecionado de um textarea; null quando não há nada selecionado. */
 export function toggleHighlight(ta: HTMLTextAreaElement, mark: "==" | "??" = "==") {
-  const { selectionStart: a, selectionEnd: b, value } = ta;
-  if (a === b) return null;
-  const sel = value.slice(a, b);
-  const has = sel.length >= 4 && sel.startsWith(mark) && sel.endsWith(mark);
-  const wrapped = has ? sel.slice(2, -2) : `${mark}${sel.trim().replace(/^(==|\?\?)|(==|\?\?)$/g, "")}${mark}`;
-  const next = value.slice(0, a) + wrapped + value.slice(b);
-  ta.value = next;
-  ta.setSelectionRange(a, a + wrapped.length);
-  return next;
+  const r = markRange(ta.value, ta.selectionStart, ta.selectionEnd, mark);
+  if (!r) return null;
+  ta.value = r.value;
+  ta.setSelectionRange(r.a, r.b);
+  return r.value;
 }
 
 /** Textareas grow with what is typed (CSS field-sizing), so nothing is hidden while writing. */
 const grow = { fieldSizing: "content" } as CSSProperties;
 
-export function NodeCard({ node: n, accent, selected, childCount, onPlay, onToggleItem, editing, onEdit, onDone, size, onWord }: CardProps) {
+export function NodeCard({ node: n, accent, selected, childCount, onPlay, onToggleItem, editing, onEdit, onDone, size, onWord, onClearTag, onNotes, me }: CardProps) {
   const rich = (text: string) => <RichText text={text} accent={accent} onWord={onWord} />;
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const { t } = usePrefs();
@@ -177,19 +222,26 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
   if (editing && onEdit) {
     const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
     const listPatch = (v: string) => ({ items: v.split("\n").filter((l) => l.trim()).map((l) => (/^\[x\]\s*/i.test(l) ? { text: l.replace(/^\[x\]\s*/i, ""), done: true } : { text: l })) });
-    const highlightFocused = (mark: "==" | "??" = "==") => {
-      const ta = lastFocus.current;
-      if (!ta) return;
+    /** Sem trecho selecionado, "Analisar" marca o card inteiro e "Destacar" explica o que falta (antes não acontecia nada). */
+    const applyMark = (ta: HTMLTextAreaElement, mark: "==" | "??") => {
       const next = toggleHighlight(ta, mark);
       if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? listPatch(next) : { text: next });
+      else if (mark === "??") {
+        onEdit({ review: n.review ? undefined : true });
+        toast(t(n.review ? "board.review.unmarked" : "board.review.marked"));
+      } else toast(t("board.highlightPick"));
+    };
+    const highlightFocused = (mark: "==" | "??" = "==") => {
+      const ta = lastFocus.current ?? titleRef.current;
+      if (!ta) return;
+      applyMark(ta, mark);
       ta.focus();
     };
     const keys = (e: React.KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key.toLowerCase() === "h" || e.key.toLowerCase() === "a")) {
         e.preventDefault();
         const ta = e.target as HTMLTextAreaElement;
-        const next = toggleHighlight(ta, e.key.toLowerCase() === "a" ? "??" : "==");
-        if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? listPatch(next) : { text: next });
+        applyMark(ta, e.key.toLowerCase() === "a" ? "??" : "==");
         return;
       }
       if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
@@ -294,6 +346,18 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
           <Pin className="size-3" />
         </span>
       )}
+      {onNotes && openComments(n).length > 0 && (
+        <button
+          type="button"
+          title={t("board.notes.title")}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={onNotes}
+          className={cn("label-xs absolute -top-2.5 z-10 flex h-6 items-center gap-1 bg-foreground px-1.5 text-background shadow", marked ? "right-5" : "-right-2.5")}
+        >
+          <MessageSquare className="size-3" /> {openComments(n).length}
+          {unseenBy(n, me).length > 0 && <span className="size-1.5" style={{ background: REVIEW_COLOR }} />}
+        </button>
+      )}
       {n.by && (
         <span
           title={n.by}
@@ -310,7 +374,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
           </div>
           <h3 className="mt-6 text-3xl leading-[0.95] font-medium tracking-tight uppercase">{rich(n.title)}</h3>
           {n.text && <p className="mt-4 text-sm opacity-75">{rich(n.text)}</p>}
-          <Tags node={n} dark />
+          <Tags node={n} dark onClear={onClearTag} />
         </div>
       )}
 
@@ -332,7 +396,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
               <span className="label-xs text-muted-foreground">{n.progress}%</span>
             </div>
           )}
-          <Tags node={n} />
+          <Tags node={n} onClear={onClearTag} />
         </div>
       )}
 
@@ -358,7 +422,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
               </span>
             </a>
           )}
-          <Tags node={n} />
+          <Tags node={n} onClear={onClearTag} />
         </div>
       )}
 
@@ -512,7 +576,8 @@ function VideoCard({ node: n, ring, onPlay }: { node: BoardNode; ring: boolean; 
   );
 }
 
-function Tags({ node, dark }: { node: BoardNode; dark?: boolean }) {
+function Tags({ node, dark, onClear }: { node: BoardNode; dark?: boolean; onClear?: () => void }) {
+  const { t: tr } = usePrefs();
   const tags = [node.tag, ...(node.tags ?? [])].filter(Boolean) as string[];
   if (!tags.length) return <PlatformRow node={node} dark={dark} />;
   return (
@@ -525,6 +590,18 @@ function Tags({ node, dark }: { node: BoardNode; dark?: boolean }) {
           style={i === 0 ? { background: "var(--accent)" } : undefined}
         >
           {t}
+          {i === 0 && node.tag && onClear && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={onClear}
+              title={tr("board.tag.clear")}
+              aria-label={tr("board.tag.clear")}
+              className="-mr-1 ml-1 inline-grid size-4 place-items-center align-middle hover:bg-black/25"
+            >
+              <X className="size-3" />
+            </button>
+          )}
         </span>
       ))}
     </div>

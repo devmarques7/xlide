@@ -329,7 +329,55 @@ export function cleanNode(raw, fallbackId) {
   if (h !== undefined) n.h = Math.max(60, Math.min(2000, Math.round(h)));
   // Card fixado "para analisar depois" (trechos usam ??texto?? no próprio texto).
   if (raw?.review === true) n.review = true;
+  // Comentários internos da equipe no bloco (apagado = lápide, para não voltar de uma aba antiga).
+  if (Array.isArray(raw?.comments)) {
+    const list = raw.comments
+      .map((c) => ({
+        id: str(c?.id, 64) || newId("c_"),
+        by: str(c?.by, 80) || "?",
+        text: c?.gone ? "" : str(c?.text, 2000) ?? "",
+        at: num(c?.at) ?? Date.now(),
+        ...(num(c?.upd) ? { upd: c.upd } : {}),
+        ...(c?.done ? { done: true } : {}),
+        ...(c?.gone ? { gone: true } : {}),
+        ...(Array.isArray(c?.seen) && c.seen.length ? { seen: [...new Set(c.seen.map((s) => str(s, 80)).filter(Boolean))].slice(0, 20) } : {}),
+      }))
+      .filter((c) => c.gone || c.text.trim());
+    if (list.length) n.comments = list.slice(-200);
+  }
   return n;
+}
+
+/** Tira os comentários internos (cliente com link nunca os recebe nem os grava). */
+export function stripComments(board) {
+  return { ...board, nodes: (board.nodes || []).map(({ comments, ...n }) => n) };
+}
+
+/**
+ * O app grava o board inteiro; duas pessoas a comentar ao mesmo tempo apagariam o comentário uma da outra.
+ * Junta os comentários já guardados com os que chegam. Se algo foi recuperado, o board ganha uma hora nova
+ * para quem gravou também o receber.
+ */
+export function mergeComments(prev, next) {
+  const old = new Map((prev?.nodes || []).filter((n) => n.comments?.length).map((n) => [n.id, n.comments]));
+  if (!old.size) return next;
+  let changed = false;
+  const nodes = next.nodes.map((n) => {
+    const before = old.get(n.id);
+    if (!before) return n;
+    const all = new Map((n.comments || []).map((c) => [c.id, c]));
+    for (const c of before) {
+      const mine = all.get(c.id);
+      const win = !mine || (c.upd ?? c.at) > (mine.upd ?? mine.at) ? c : mine;
+      const seen = [...new Set([...(mine?.seen || []), ...(c.seen || [])])];
+      if (win !== mine || seen.length !== (mine.seen || []).length) {
+        changed = true;
+        all.set(c.id, { ...win, ...(seen.length ? { seen } : {}) });
+      }
+    }
+    return { ...n, comments: [...all.values()].sort((a, b) => a.at - b.at) };
+  });
+  return changed ? { ...next, nodes, updatedAt: Math.max(Date.now(), (next.updatedAt || 0) + 1) } : next;
 }
 
 export function normalizeBoard(raw) {

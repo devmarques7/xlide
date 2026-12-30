@@ -6,6 +6,7 @@
 import { authUser, boardStoreSb, currentActor, deckStore, hasSupabase, rest } from "./_supabase.js";
 import { actorFrom, requireActor } from "./_auth.js";
 import { originOf } from "./_boards.js";
+import { stripComments } from "../shared/board.js";
 import { randomBytes, randomInt } from "node:crypto";
 
 const enc = encodeURIComponent;
@@ -241,7 +242,7 @@ async function guestRoute(req, res) {
       s.permission !== "view" ? rest(`xlide_share_comments?select=id,author_name,author_email,area,ref,label,body,created_at,resolved_at&share_id=eq.${enc(id)}&order=created_at.asc`) : [],
     ]);
     const decks = deckList.filter(Boolean);
-    const board = rawBoard ? filterBoard(rawBoard, s) : null;
+    const board = rawBoard ? filterBoard(stripComments(rawBoard), s) : null; // comentários internos nunca saem no link
     return res.json({
       share: { id: s.id, title: s.title, permission: s.permission, show_deck: s.show_deck, show_map: s.show_map, show_mood: s.show_mood, allow_reshare: s.allow_reshare, allow_download: !!s.allow_download, landscape_only: !!s.landscape_only, default_lang: s.default_lang || null, tour: s.tour !== false, access: s.access === "code" ? "code" : "google", expires_at: s.expires_at, board_id: s.board_id, deck_ids: s.deck_ids },
       me: { email: adm.anon ? null : adm.user.email, name: adm.anon ? null : adm.user.name, guest_id: gid, team, anon: !!adm.anon },

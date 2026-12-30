@@ -7,7 +7,7 @@ import type { Board, BoardNode } from "@/lib/boards";
 import { cn } from "@/lib/utils";
 import { uploadImage } from "@/lib/images";
 import { usePrefs } from "@/lib/prefs";
-import { KIND_ICON, Linkify, videoPoster } from "./cards";
+import { KIND_ICON, Linkify, RichText, videoPoster } from "./cards";
 import { PLATFORM_KEYS, PlatformIcon, platformName } from "./platforms";
 
 /** Board overview: the idea, the funnel point to point, reels and the image moodboard. */
@@ -120,9 +120,11 @@ export function Overview({ board, onSelect, onPlay }: { board: Board; onSelect: 
  * One card, read-only: only what belongs to the item being looked at on the map —
  * its text, its references (videos it points to, with their lesson) and where it leads.
  */
-export function NodeDetail({ board, node: n, stageOf, onBack, onEdit, onSelect, onPlay }: {
+export function NodeDetail({ board, node: n, stageOf, onBack, onEdit, onSelect, onPlay, notes }: {
   board: Board;
   node: BoardNode;
+  /** Estado, comentários e link do bloco (equipe). */
+  notes?: React.ReactNode;
   stageOf: (id: string) => string | undefined;
   onBack: () => void;
   /** Owners only: open the editor for this card. */
@@ -184,19 +186,21 @@ export function NodeDetail({ board, node: n, stageOf, onBack, onEdit, onSelect, 
           <Icon className="size-3.5" /> {where ?? t(`board.kind.${n.kind}`)}
         </p>
         {n.kind === "metric" && n.value && <p className="mt-3 text-4xl leading-none font-medium" style={{ color: board.accent }}>{n.value}</p>}
-        <h2 className="mt-2 text-xl leading-tight font-medium">{n.title || t(`board.kind.${n.kind}`)}</h2>
-        {n.text && <p className="mt-2 text-sm whitespace-pre-line text-muted-foreground"><Linkify text={n.text} /></p>}
+        <h2 className="mt-2 text-xl leading-tight font-medium">{n.title ? <RichText text={n.title} accent={board.accent} /> : t(`board.kind.${n.kind}`)}</h2>
+        {n.text && <p className="mt-2 text-sm whitespace-pre-line text-muted-foreground"><RichText text={n.text} accent={board.accent} /></p>}
         {(n.items?.length ?? 0) > 0 && (
           <ul className="mt-3 space-y-1 text-sm">
             {n.items!.map((it, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-muted-foreground">·</span>
-                <span className={cn(it.done && "text-muted-foreground line-through")}><Linkify text={it.text} /></span>
+                <span className={cn(it.done && "text-muted-foreground line-through")}><RichText text={it.text} accent={board.accent} /></span>
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {notes}
 
       {(n.platforms?.length ?? 0) > 0 && (
         <section>

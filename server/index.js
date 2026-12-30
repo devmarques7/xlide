@@ -13,6 +13,7 @@ import { getLyrics, searchBackgrounds, translateLines } from "../api/_music.js";
 import { handleMcpBody } from "../shared/board.js";
 import { igGraphConfigured, instagramAuthor, instagramProfile } from "../api/_instagram.js";
 import { renderPreview } from "../api/_preview.js";
+import { mergeComments } from "../shared/board.js";
 import { boardStoreSb, deckStore, hasSupabase } from "../api/_supabase.js";
 import eventsHandler from "../api/_events.js";
 import { callLiveTool, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "../api/_live.js";
@@ -61,7 +62,7 @@ if (hasSupabase) {
   app.delete("/api/presentations/:id", wrap(async (req, res) => { if (!(await guard(req, res, "edit"))) return; await deckStore.del(req.params.id); res.json({ ok: true }); }));
   app.get("/api/boards", wrap(async (req, res) => { if (!(await guard(req, res))) return; res.json(await boardStoreSb.list()); }));
   app.get("/api/boards/:id", wrap(async (req, res, next) => { if (req.query.preview) return next(); const b = await boardStoreSb.get(req.params.id); b ? res.json(b) : res.status(404).json({ error: "not_found" }); }));
-  app.put("/api/boards/:id", wrap(async (req, res) => { if (!(await guard(req, res, "edit"))) return; const b = req.body; if (!b || b.id !== req.params.id || !Array.isArray(b.nodes)) return res.status(400).json({ error: "invalid" }); await boardStoreSb.put(b); res.json({ ok: true }); }));
+  app.put("/api/boards/:id", wrap(async (req, res) => { if (!(await guard(req, res, "edit"))) return; const b = req.body; if (!b || b.id !== req.params.id || !Array.isArray(b.nodes)) return res.status(400).json({ error: "invalid" }); await boardStoreSb.put(mergeComments(await boardStoreSb.get(b.id), b)); res.json({ ok: true }); }));
   app.delete("/api/boards/:id", wrap(async (req, res) => { if (!(await guard(req, res, "edit"))) return; await boardStoreSb.del(req.params.id); res.json({ ok: true }); }));
   console.log("Dados: Supabase", process.env.SUPABASE_URL);
 }
@@ -128,7 +129,7 @@ app.get("/api/boards/:id", async (req, res) => {
 app.put("/api/boards/:id", (req, res) => {
   const b = req.body;
   if (!b || b.id !== req.params.id || !Array.isArray(b.nodes)) return res.status(400).json({ error: "invalid" });
-  boardStore.put(b);
+  boardStore.put(mergeComments(boards[b.id], b));
   res.json({ ok: true });
 });
 app.delete("/api/boards/:id", (req, res) => {

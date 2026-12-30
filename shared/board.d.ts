@@ -35,7 +35,25 @@ export interface BoardNode {
   h?: number;
   /** Card fixado "para analisar depois" (lista Para analisar do board). Trechos usam ??texto?? no texto. */
   review?: boolean;
+  /** Comentários internos da equipe sobre este bloco. */
+  comments?: NodeComment[];
 }
+
+export interface NodeComment {
+  id: string;
+  by: string;
+  text: string;
+  at: number;
+  /** Última mudança (resolver, apagar). */
+  upd?: number;
+  done?: boolean;
+  /** Apagado: fica só a marca, para não voltar de uma aba antiga. */
+  gone?: boolean;
+  /** Quem já viu. */
+  seen?: string[];
+}
+export function stripComments(board: Board): Board;
+export function mergeComments(prev: Board | null | undefined, next: Board): Board;
 
 export interface BoardEdge {
   id: string;

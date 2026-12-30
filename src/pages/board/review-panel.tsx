@@ -1,6 +1,7 @@
-import { Check, Pin, X } from "lucide-react";
+import { Check, MessageSquare, Pin, X } from "lucide-react";
 import type { Board, BoardNode } from "@/lib/boards";
 import { usePrefs } from "@/lib/prefs";
+import { openComments, unseenBy } from "./notes";
 import { KIND_ICON, REVIEW_COLOR } from "./cards";
 
 /** Um ponto "para analisar": um trecho ??…?? de um card ou o card inteiro fixado. */
@@ -10,14 +11,18 @@ export interface ReviewPoint {
   /** Trecho marcado; vazio quando é o card inteiro. */
   snippet?: string;
   field?: "title" | "text" | "items";
+  /** Card com comentários em aberto. */
+  notes?: number;
 }
 
-const REVIEW_RE = /\?\?([^\n]{1,200}?)\?\?/g;
+const REVIEW_RE = /\?\?([^\n]{1,2000}?)\?\?/g;
 const strip = (s?: string) => (s ?? "").replace(/(==|\?\?)/g, "");
 
 export function reviewPoints(board: Board): ReviewPoint[] {
   const out: ReviewPoint[] = [];
   for (const n of board.nodes) {
+    const open = openComments(n);
+    if (open.length) out.push({ key: `${n.id}:notes`, node: n, notes: open.length, snippet: `${open[open.length - 1]!.by}: ${open[open.length - 1]!.text}` });
     if (n.review) out.push({ key: `${n.id}:card`, node: n });
     const scan = (field: ReviewPoint["field"], s?: string) => {
       for (const m of (s ?? "").matchAll(REVIEW_RE)) out.push({ key: `${n.id}:${field}:${m.index}`, node: n, snippet: m[1]!, field });
@@ -33,6 +38,10 @@ export function reviewPoints(board: Board): ReviewPoint[] {
 export function resolvePoint(b: Board, p: ReviewPoint) {
   const n = b.nodes.find((x) => x.id === p.node.id);
   if (!n) return;
+  if (p.notes) {
+    n.comments = (n.comments ?? []).map((c) => (c.done || c.gone ? c : { ...c, done: true, upd: Date.now() }));
+    return;
+  }
   if (!p.snippet) {
     delete n.review;
     return;
@@ -44,7 +53,8 @@ export function resolvePoint(b: Board, p: ReviewPoint) {
   else n.items = (n.items ?? []).map((i) => ({ ...i, text: un(i.text) ?? i.text }));
 }
 
-export function ReviewPanel({ points, canEdit, onGo, onResolve, onClose }: {
+export function ReviewPanel({ me, points, canEdit, onGo, onResolve, onClose }: {
+  me?: string;
   points: ReviewPoint[];
   canEdit: boolean;
   onGo: (id: string) => void;
@@ -77,8 +87,16 @@ export function ReviewPanel({ points, canEdit, onGo, onResolve, onClose }: {
                   <span className="label-xs flex items-center gap-1.5 text-muted-foreground">
                     {Icon && <Icon className="size-3" />}
                     <span className="truncate">{strip(p.node.title) || "—"}</span>
+                    {p.notes && (
+                      <span className="ml-auto flex shrink-0 items-center gap-1">
+                        <MessageSquare className="size-3" /> {p.notes}
+                        {unseenBy(p.node, me).length > 0 && <span className="px-1 text-black" style={{ background: REVIEW_COLOR }}>{t("board.notes.new")}</span>}
+                      </span>
+                    )}
                   </span>
-                  {p.snippet ? (
+                  {p.notes ? (
+                    <span className="mt-1 line-clamp-3 block text-sm leading-snug">{p.snippet}</span>
+                  ) : p.snippet ? (
                     <span
                       className="mt-1 block text-sm leading-snug underline decoration-dashed underline-offset-[3px]"
                       style={{ textDecorationColor: REVIEW_COLOR }}
@@ -95,7 +113,7 @@ export function ReviewPanel({ points, canEdit, onGo, onResolve, onClose }: {
                   <button
                     type="button"
                     onClick={() => onResolve(p)}
-                    title={t("board.review.done")}
+                    title={t(p.notes ? "board.notes.resolveAll" : "board.review.done")}
                     className="grid size-6 shrink-0 place-items-center text-muted-foreground opacity-60 hover:text-foreground group-hover:opacity-100"
                   >
                     <Check className="size-3.5" />

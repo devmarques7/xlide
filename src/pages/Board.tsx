@@ -27,6 +27,8 @@ import { linkVideo, useLinkVideoVersion } from "@/lib/link-video";
 import { Moodboard, type View as MoodViewState } from "./board/moodboard";
 import { ProfilesDock } from "./board/profiles-dock";
 import { ReviewPanel, resolvePoint, reviewPoints } from "./board/review-panel";
+import { CardNotes } from "./board/notes";
+import { useMe } from "@/lib/use-role";
 import { FindBar, findTerms, matchMood, matchNodes } from "./board/find";
 import { SessionsBar } from "./board/sessions-bar";
 import { Inspector, MapPalette, NodeDetail, Overview } from "./board/side-panel";
@@ -192,6 +194,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
   /** A clicked highlight: the word and the cards it lights up. */
   const [wordHits, setWordHits] = useState<{ word: string; ids: Set<string> } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const me = useMe()?.name;
+  /** Equipe a editar (não o cliente num link /c/…): só ela vê os comentários internos. */
+  const team = owner && !embed;
   /** ⌘F: busca que filtra o board (null = fechada). */
   const [findQ, setFindQ] = useState<string | null>(null);
   const [findIdx, setFindIdx] = useState(0);
@@ -319,6 +324,23 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     setSelected(id);
     setTimeout(() => flyTo(id), visible.has(id) ? 0 : 60);
   };
+  // Link de um bloco (?card=id): abre o mapa, o ramo e o painel nesse card.
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
+  useEffect(() => {
+    const id = embed ? null : params.get("card");
+    if (!id) return;
+    writeParam("card", null);
+    if (!original.nodes.some((n) => n.id === id)) return void toast(t("board.notes.missing"));
+    fitted.current = true;
+    setMode("map");
+    setPanel(true);
+    goToRef.current(id);
+    // segunda passagem: com os cards já medidos, o centro fica certo
+    const timer = setTimeout(() => goToRef.current(id), 700);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const flowFrom = (id: string) => (parentsOf.get(id) ?? []).map((p) => byId.get(p)).filter((x): x is BoardNode => !!x);
   const flowTo = (id: string) => (kids.get(id) ?? []).map((k) => byId.get(k)).filter((x): x is BoardNode => !!x);
   /** Next card along the flow: its first branch, else the next card in reading order. */
@@ -1041,6 +1063,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
                       editing={owner && editingNode === n.id}
                       onEdit={(p) => patchNode(n.id, p)}
                       onDone={() => setEditingNode(null)}
+                      onClearTag={owner ? () => patchNode(n.id, { tag: undefined }) : undefined}
+                      onNotes={team ? () => { setSelected(n.id); setEditCard(false); setPanel(true); } : undefined}
+                      me={me}
                       size={resize?.id === n.id ? { w: resize.w, h: resize.h } : undefined}
                       onWord={(w) => onWord(w, n.id)}
                       accent={accent}
@@ -1267,6 +1292,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
 
         {reviewOpen && (
           <ReviewPanel
+            me={me}
             points={reviewPoints(board)}
             canEdit={owner}
             onClose={() => setReviewOpen(false)}
@@ -1491,6 +1517,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
                 setSelected(null);
               }}
               onEdit={owner ? () => setEditCard(true) : undefined}
+              notes={team ? <CardNotes boardId={original.id} boardTitle={original.title} node={sel} me={me} accent={accent} onChange={(fn) => commit((b) => { const x = b.nodes.find((y) => y.id === sel.id); if (x) fn(x); })} /> : undefined}
               onSelect={(nid) => {
                 unfollow();
                 goTo(nid);
