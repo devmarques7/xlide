@@ -603,10 +603,16 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     e.stopPropagation();
     if (tool === "pan" || !owner) return onStageDown(e);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    tapWord.current = (e.target as HTMLElement).closest<HTMLElement>("[data-word]")?.dataset.word;
+    clearTimeout(wordTimer.current);
     gesture.current = { kind: "node", id: nid, sx: e.clientX, sy: e.clientY, vx: 0, vy: 0, moved: false, pts: new Map() };
   };
 
   const lastTap = useRef({ id: "", t: 0 });
+  /** Destaque tocado: espera para ver se é duplo clique (editar) antes de acender os cards ligados. */
+  const tapWord = useRef<string | undefined>(undefined);
+  const wordTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(wordTimer.current), []);
   const onResizeDown = (e: RPointerEvent<HTMLDivElement>, n: BoardNode) => {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -726,6 +732,9 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
     lastTap.current = { id: nid, t: now };
     setSelected(nid);
     setPanel(true);
+    // Uma frase inteira destacada não é ligação a outro card: só seleciona.
+    const word = tapWord.current;
+    if (word && word.length <= 60) wordTimer.current = setTimeout(() => onWord(word, nid), 430);
   };
 
   /* ───── edits ───── */
@@ -1068,6 +1077,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
                       me={me}
                       size={resize?.id === n.id ? { w: resize.w, h: resize.h } : undefined}
                       onWord={(w) => onWord(w, n.id)}
+                      wordTap={owner && tool !== "pan"}
                       accent={accent}
                       selected={selected === n.id}
                       childCount={childCount(n.id)}
@@ -1505,7 +1515,7 @@ export function BoardCanvas({ original, role, embed }: { original: Board; role: 
           {owner && mode === "mood" ? (
             <MapPalette board={board} placed={new Set((original.mood?.items ?? []).map((i) => i.ref).filter((x): x is string => !!x))} />
           ) : owner && sel && (editCard || !sel.title) ? (
-            <Inspector key={sel.id} node={sel} onChange={(p) => patchNode(sel.id, p)} onDelete={() => deleteNode(sel.id)} onDone={() => setEditCard(false)} />
+            <Inspector key={sel.id} node={sel} accent={accent} onChange={(p) => patchNode(sel.id, p)} onDelete={() => deleteNode(sel.id)} onDone={() => setEditCard(false)} />
           ) : sel ? (
             <NodeDetail
               key={sel.id}

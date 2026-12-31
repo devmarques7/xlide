@@ -68,6 +68,8 @@ interface CardProps {
   me?: string;
   /** A highlighted word was clicked. */
   onWord?: (word: string) => void;
+  /** O board trata o toque no destaque (data-word): o card arrasta, seleciona e abre com duplo clique também por cima dele. */
+  wordTap?: boolean;
 }
 
 /**
@@ -111,7 +113,7 @@ export function Linkify({ text }: { text: string }) {
 export const MARK_RE = /(==|\?\?)([^\n]{1,2000}?)\1/g;
 export const REVIEW_COLOR = "#F5A524";
 
-export function RichText({ text, accent, onWord }: { text: string; accent: string; onWord?: (word: string) => void }) {
+export function RichText({ text, accent, onWord, wordTap }: { text: string; accent: string; onWord?: (word: string) => void; wordTap?: boolean }) {
   const out: React.ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(MARK_RE)) {
@@ -136,8 +138,9 @@ export function RichText({ text, accent, onWord }: { text: string; accent: strin
           key={`h${i}`}
           role={onWord ? "button" : undefined}
           tabIndex={onWord ? 0 : undefined}
-          onPointerDown={onWord ? (e) => e.stopPropagation() : undefined}
-          onClick={onWord ? () => onWord(p) : undefined}
+          data-word={onWord && wordTap ? p : undefined}
+          onPointerDown={onWord && !wordTap ? (e) => e.stopPropagation() : undefined}
+          onClick={onWord && !wordTap ? () => onWord(p) : undefined}
           onKeyDown={onWord ? (e) => e.key === "Enter" && onWord(p) : undefined}
           className={cn("px-0.5 text-inherit", onWord && "cursor-pointer underline decoration-dotted underline-offset-2 hover:brightness-95")}
           style={{ background: `color-mix(in srgb, ${accent} 30%, transparent)`, color: "inherit" }}
@@ -193,6 +196,21 @@ export function markRange(value: string, a: number, b: number, mark: "==" | "??"
   return { value: out + cur, a: start, b: end };
 }
 
+/** Texto sem marcas ==…== e ??…?? (as palavras ficam). */
+export const unmark = (s: string) => s.replace(MARK_RE, "$2");
+export const hasMarks = (n: BoardNode) => [n.title, n.text, ...(n.items ?? []).map((i) => i.text)].some((s) => !!s && unmark(s) !== s);
+/** Tira todas as marcas de um card de uma vez. */
+export const clearMarks = (n: BoardNode): Partial<BoardNode> => ({
+  title: unmark(n.title),
+  ...(n.text ? { text: unmark(n.text) } : {}),
+  ...(n.items ? { items: n.items.map((i) => ({ ...i, text: unmark(i.text) })) } : {}),
+});
+
+/** Uma linha por item; "[x] " no começo = feito. */
+export const itemsPatch = (v: string): Partial<BoardNode> => ({
+  items: v.split("\n").filter((l) => l.trim()).map((l) => (/^\[x\]\s*/i.test(l) ? { text: l.replace(/^\[x\]\s*/i, ""), done: true } : { text: l })),
+});
+
 /** Marca o trecho selecionado de um textarea; null quando não há nada selecionado. */
 export function toggleHighlight(ta: HTMLTextAreaElement, mark: "==" | "??" = "==") {
   const r = markRange(ta.value, ta.selectionStart, ta.selectionEnd, mark);
@@ -205,8 +223,8 @@ export function toggleHighlight(ta: HTMLTextAreaElement, mark: "==" | "??" = "==
 /** Textareas grow with what is typed (CSS field-sizing), so nothing is hidden while writing. */
 const grow = { fieldSizing: "content" } as CSSProperties;
 
-export function NodeCard({ node: n, accent, selected, childCount, onPlay, onToggleItem, editing, onEdit, onDone, size, onWord, onClearTag, onNotes, me }: CardProps) {
-  const rich = (text: string) => <RichText text={text} accent={accent} onWord={onWord} />;
+export function NodeCard({ node: n, accent, selected, childCount, onPlay, onToggleItem, editing, onEdit, onDone, size, onWord, wordTap, onClearTag, onNotes, me }: CardProps) {
+  const rich = (text: string) => <RichText text={text} accent={accent} onWord={onWord} wordTap={wordTap} />;
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const { t } = usePrefs();
   const hlLabel = t("board.highlight");
@@ -221,11 +239,10 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
 
   if (editing && onEdit) {
     const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
-    const listPatch = (v: string) => ({ items: v.split("\n").filter((l) => l.trim()).map((l) => (/^\[x\]\s*/i.test(l) ? { text: l.replace(/^\[x\]\s*/i, ""), done: true } : { text: l })) });
     /** Sem trecho selecionado, "Analisar" marca o card inteiro e "Destacar" explica o que falta (antes não acontecia nada). */
     const applyMark = (ta: HTMLTextAreaElement, mark: "==" | "??") => {
       const next = toggleHighlight(ta, mark);
-      if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? listPatch(next) : { text: next });
+      if (next !== null) onEdit(ta === titleRef.current ? { title: next } : n.kind === "list" ? itemsPatch(next) : { text: next });
       else if (mark === "??") {
         onEdit({ review: n.review ? undefined : true });
         toast(t(n.review ? "board.review.unmarked" : "board.review.marked"));
@@ -253,7 +270,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
     };
     return (
       <div style={style} className="relative flex flex-col">
-        <div className={cn(shell, "flex flex-col gap-2 p-4 outline-2 outline-offset-4")} style={{ outlineColor: accent }} {...stop}>
+        <div data-card-edit className={cn(shell, "flex flex-col gap-2 p-4 outline-2 outline-offset-4")} style={{ outlineColor: accent }} {...stop}>
           <textarea
             ref={titleRef}
             onFocus={(e) => (lastFocus.current = e.currentTarget)}
@@ -270,7 +287,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
               rows={3}
               defaultValue={(n.items ?? []).map((i) => (i.done ? `[x] ${i.text}` : i.text)).join("\n")}
               onFocus={(e) => (lastFocus.current = e.currentTarget)}
-              onChange={(e) => onEdit(listPatch(e.target.value))}
+              onChange={(e) => onEdit(itemsPatch(e.target.value))}
               onKeyDown={keys}
               className="w-full resize-none bg-transparent text-sm leading-6 outline-none"
               style={grow}
@@ -314,6 +331,20 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
             >
               <span className="px-1 underline decoration-dashed underline-offset-2" style={{ background: `color-mix(in srgb, ${REVIEW_COLOR} 22%, transparent)`, textDecorationColor: REVIEW_COLOR }}>ab</span> {reviewLabel}
             </button>
+            {hasMarks(n) && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  // Os campos guardam o próprio texto enquanto se escreve: limpa-os também.
+                  e.currentTarget.closest("[data-card-edit]")?.querySelectorAll("textarea").forEach((ta) => (ta.value = unmark(ta.value)));
+                  onEdit(clearMarks(n));
+                }}
+                className="label-xs flex items-center gap-1 px-1.5 py-1 hover:bg-accent"
+              >
+                <X className="size-3" /> {t("board.marks.clear")}
+              </button>
+            )}
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
@@ -482,7 +513,7 @@ export function NodeCard({ node: n, accent, selected, childCount, onPlay, onTogg
                   >
                     {it.done && <Check className="size-3" />}
                   </span>
-                  <span className={cn("flex-1 break-words", it.done && "text-muted-foreground line-through")}>{rich(it.text)}</span>
+                  <span className={cn("flex-1 break-words", it.done && "text-muted-foreground line-through")}><RichText text={it.text} accent={accent} onWord={onWord} /></span>
                   {it.by && <span className="label-xs text-muted-foreground">{initials(it.by)}</span>}
                 </button>
               </li>

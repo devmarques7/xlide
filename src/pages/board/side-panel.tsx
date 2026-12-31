@@ -1,5 +1,6 @@
-import { ArrowLeft, Check, Film, Pencil, Play, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Check, Film, Pencil, Play, Plus, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { outline, parseVideo } from "../../../shared/board.js";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
@@ -7,7 +8,7 @@ import type { Board, BoardNode } from "@/lib/boards";
 import { cn } from "@/lib/utils";
 import { uploadImage } from "@/lib/images";
 import { usePrefs } from "@/lib/prefs";
-import { KIND_ICON, Linkify, RichText, videoPoster } from "./cards";
+import { clearMarks, hasMarks, itemsPatch, KIND_ICON, Linkify, REVIEW_COLOR, RichText, toggleHighlight, videoPoster } from "./cards";
 import { PLATFORM_KEYS, PlatformIcon, platformName } from "./platforms";
 
 /** Board overview: the idea, the funnel point to point, reels and the image moodboard. */
@@ -259,8 +260,9 @@ export function NodeDetail({ board, node: n, stageOf, onBack, onEdit, onSelect, 
 }
 
 /** Edits one card. Every change is saved as you type. */
-export function Inspector({ node: n, onChange, onDelete, onDone }: {
+export function Inspector({ node: n, accent, onChange, onDelete, onDone }: {
   node: BoardNode;
+  accent: string;
   onChange: (patch: Partial<BoardNode>) => void;
   onDelete: () => void;
   onDone: () => void;
@@ -270,6 +272,42 @@ export function Inspector({ node: n, onChange, onDelete, onDone }: {
   const [uploading, setUploading] = useState(false);
   const Icon = KIND_ICON[n.kind];
   const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+
+  const body = useRef<HTMLTextAreaElement>(null);
+  /** Destacar / Analisar o trecho selecionado no texto, como no próprio card. */
+  const mark = (m: "==" | "??") => {
+    const ta = body.current;
+    if (!ta) return;
+    const next = toggleHighlight(ta, m);
+    if (next !== null) onChange(n.kind === "list" ? itemsPatch(next) : { text: next });
+    else if (m === "??") {
+      onChange({ review: n.review ? undefined : true });
+      toast(t(n.review ? "board.review.unmarked" : "board.review.marked"));
+    } else toast(t("board.highlightPick"));
+    ta.focus();
+  };
+  const markBar = (
+    <div className="-mt-2 flex flex-wrap items-center gap-1">
+      {(["==", "??"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          // Mantém a seleção do texto: o foco não sai do campo.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => mark(m)}
+          className="label-xs flex items-center gap-1.5 px-1.5 py-1 hover:bg-accent"
+        >
+          <span className={cn("px-1", m === "??" && "underline decoration-dashed underline-offset-2")} style={{ background: `color-mix(in srgb, ${m === "==" ? accent : REVIEW_COLOR} 30%, transparent)` }}>ab</span>
+          {t(m === "==" ? "board.highlight" : "board.review.mark")}
+        </button>
+      ))}
+      {hasMarks(n) && (
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(clearMarks(n))} className="label-xs flex items-center gap-1 px-1.5 py-1 hover:bg-accent">
+          <X className="size-3" /> {t("board.marks.clear")}
+        </button>
+      )}
+    </div>
+  );
 
   const field = (label: string, el: React.ReactNode) => (
     <div className="space-y-1.5">
@@ -303,7 +341,8 @@ export function Inspector({ node: n, onChange, onDelete, onDone }: {
 
       {n.kind === "metric" && field(t("board.field.value"), <Input value={n.value ?? ""} onChange={(e) => onChange({ value: e.target.value })} />)}
 
-      {n.kind !== "list" && field(t("board.field.text"), <Textarea rows={4} value={n.text ?? ""} onChange={(e) => onChange({ text: e.target.value })} />)}
+      {n.kind !== "list" && field(t("board.field.text"), <Textarea ref={body} rows={4} value={n.text ?? ""} onChange={(e) => onChange({ text: e.target.value })} />)}
+      {n.kind !== "list" && markBar}
 
       {n.kind === "stage" && (
         <div className="grid grid-cols-2 gap-3">
@@ -348,13 +387,13 @@ export function Inspector({ node: n, onChange, onDelete, onDone }: {
         field(
           t("board.field.items"),
           <Textarea
+            ref={body}
             rows={6}
             value={(n.items ?? []).map((i) => (i.done ? `[x] ${i.text}` : i.text)).join("\n")}
-            onChange={(e) =>
-              onChange({ items: e.target.value.split("\n").filter((l) => l.trim()).map((l) => (/^\[x\]\s*/i.test(l) ? { text: l.replace(/^\[x\]\s*/i, ""), done: true } : { text: l })) })
-            }
+            onChange={(e) => onChange(itemsPatch(e.target.value))}
           />,
         )}
+      {n.kind === "list" && markBar}
 
       {(n.kind === "asset" || n.kind === "note") && field(t("board.field.url"), <Input value={n.url ?? ""} onChange={(e) => onChange({ url: e.target.value || undefined })} />)}
       {n.kind === "asset" && field(t("board.field.fileType"), <Input value={n.file_type ?? ""} onChange={(e) => onChange({ file_type: e.target.value || undefined })} />)}
